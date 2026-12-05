@@ -28,6 +28,9 @@ import { weekday } from "../lib/dates.js";
 import { myPendingApprovals } from "../services/approvals.js";
 import { addSecurity, confirmBoq, importBoq, recordMeasurements, saveContract, setBudget, getBoq } from "../services/contracts.js";
 import { importBaseline, recordProgress } from "../services/programme.js";
+import { DEMO_DISTRIBUTIONS, DEMO_MEETINGS, DEMO_QUERIES, demoPdf, drawingPdfLines } from "./demoCoordinationData.js";
+import * as coord from "../services/coordination.js";
+import { actions as actionsT, drawings as drawingsT, meetings as meetingsT, siteQueries, drawingDistributions } from "./schema.js";
 import { DEMO_CONTRACTS, DEMO_PROGRAMMES, baselineCsv, progressSnapshots, toCsv as demoCsv } from "./demoContractData.js";
 
 export const DEMO_PASSWORD = "Demo@2026!";
@@ -233,6 +236,7 @@ export async function demoSeed(db: DB) {
 
   await projectControlDemo(db, { p101, p102, p103, s101, s102, s103, se, seB, pmA, pmB, ops, paint, tile, drip, paver, cable });
   await contractProgrammeDemo(db, { p101, p102, qs, planner, se, seB, pmA, pmB });
+  await coordinationDemo(db);
 
   console.log(`Demo data loaded. All demo users share the password: ${DEMO_PASSWORD}`);
 }
@@ -422,6 +426,66 @@ async function contractProgrammeDemo(db: DB, r: { p101: Row; p102: Row; qs: Row;
       const res = await recordProgress(db, p.project === "DEMO-101" ? se : seB, projectId, snap);
       if (!res.ok) throw new Error(`Demo progress ${p.project}: ${res.problems.join("; ")}`);
     }
+  }
+}
+
+/** Version 2 demo: drawing distribution with receipts, site queries, meetings and actions (all invented). */
+async function coordinationDemo(db: DB) {
+  const today = businessToday();
+  const d = (n: number) => addDays(today, n);
+  const userByEmail = async (email: string) => (await db.select().from(users).where(eq(users.email, email)))[0];
+  const actor = async (email: string) => (await loadActor(db, (await userByEmail(email)).id)) as Actor;
+  const projectId = async (code: string) => (await db.select().from(projects).where(eq(projects.code, code)))[0].id;
+  const owner = async (who: string) => who.startsWith("company:")
+    ? { userId: null, companyId: (await db.select().from(companies).where(eq(companies.code, who.slice(8))))[0].id }
+    : { userId: (await userByEmail(who)).id, companyId: null };
+  const pdf = (lines: string[]) => Buffer.from(demoPdf(lines), "latin1");
+
+  for (const x of DEMO_DISTRIBUTIONS) {
+    const pid = await projectId(x.project);
+    const by = await actor(x.by);
+    const file = await coord.uploadFile(db, by, { projectId: pid, name: `${x.drawing} rev ${x.revision}.pdf`, data: pdf(drawingPdfLines(x.drawing, x.revision, x.title)) });
+    let drawingId: string;
+    if (x.newDrawing) {
+      drawingId = (await createDrawing(db, by, { projectId: pid, number: x.drawing, title: x.title, discipline: x.discipline,
+        firstRevision: { revision: x.revision, issueDate: d(x.issuedDay), purpose: "for_construction", fileId: file.id, distribution: "Through EDGE SCM" } })).id;
+    } else {
+      drawingId = (await db.select().from(drawingsT).where(eq(drawingsT.number, x.drawing)))[0].id;
+      await addRevision(db, by, drawingId, { revision: x.revision, issueDate: d(x.issuedDay), purpose: "for_construction", fileId: file.id, distribution: "Through EDGE SCM" });
+    }
+    const [rev] = await db.select().from(drawingRevisions).where(eq(drawingRevisions.fileId, file.id));
+    const recipients = await Promise.all(x.to.map(owner));
+    await coord.distributeRevision(db, by, rev.id, { userIds: recipients.filter((r) => r.userId).map((r) => r.userId!), companies: recipients.filter((r) => r.companyId).map((r) => ({ companyId: r.companyId!, contactName: "Site engineer" })), dueDate: d(x.issuedDay + 2) });
+    for (const who of x.confirmed) {
+      const [row] = await db.select().from(drawingDistributions).where(eq(drawingDistributions.recipientUserId, (await userByEmail(who)).id));
+      await coord.acknowledgeDistribution(db, await actor(who), row.id, {});
+    }
+  }
+
+  for (const q of DEMO_QUERIES) {
+    const pid = await projectId(q.project);
+    const by = await actor(q.by);
+    const to = await owner(q.to);
+    const files = q.priority === "urgent" && q.project === "DEMO-101"
+      ? [(await coord.uploadFile(db, by, { projectId: pid, name: "C4 clash mark-up.pdf", data: pdf(["Mark-up: grid C/4 level 4", "Sprinkler main vs supply duct 600x400", "DEMO - synthetic"]) })).id] : [];
+    const created = await coord.createQuery(db, by, { projectId: pid, discipline: q.discipline, subject: q.subject, question: q.question, location: q.location ?? null, blockedActivity: q.blocked ?? null,
+      priority: q.priority ?? "normal", assigneeUserId: to.userId, assigneeCompanyId: to.companyId, fileIds: files });
+    await db.update(siteQueries).set({ dueDate: d(q.dueDay), createdAt: new Date(`${d(q.raisedDay)}T05:30:00Z`) }).where(eq(siteQueries.id, created.id));
+    if (q.answer) await coord.answerQuery(db, await actor(q.answer.by), created.id, { answer: q.answer.text });
+    if (q.closed) await coord.closeQuery(db, by, created.id, {});
+  }
+
+  for (const m of DEMO_MEETINGS) {
+    const pid = await projectId(m.project);
+    const by = await actor(m.by);
+    const created = await coord.createMeeting(db, by, { projectId: pid, type: m.type, title: m.title, meetingDate: d(m.day), attendees: m.attendees, minutes: m.minutes,
+      actions: await Promise.all(m.actions.map(async (a) => { const o = await owner(a.owner); return { title: a.title, ownerUserId: o.userId, ownerCompanyId: o.companyId, dueDate: d(a.dueDay), priority: a.priority ?? "normal" }; })) });
+    if (m.issued) await coord.issueMeeting(db, by, created.id);
+    for (const a of m.actions.filter((x) => x.done)) {
+      const [row] = await db.select().from(actionsT).where(eq(actionsT.title, a.title));
+      await coord.completeAction(db, await actor(a.done!.by), row.id, { note: a.done!.note ?? null });
+    }
+    void meetingsT;
   }
 }
 

@@ -7,12 +7,13 @@ import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } f
 import path from "node:path";
 import { build } from "esbuild";
 
-const target = process.argv[2] === "linux" ? "linux" : "win";
+//   npm run build:server -- ubuntu  -> dist/EDGE-SCM-Server-Ubuntu.tar.gz (Ubuntu Server package with its own Node.js)
+const target = process.argv[2] === "linux" ? "linux" : process.argv[2] === "ubuntu" ? "ubuntu" : "win";
 const NODE_VERSION = "22.23.3";
 const NODE_WINDOWS_VERSION = "1.0.0-beta.8"; // ships WinSW 1.17 (MIT), used to run the Windows service
 const root = process.cwd();
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
-const outName = target === "win" ? "EDGE-SCM-Server" : "server-linux";
+const outName = target === "linux" ? "server-linux" : "EDGE-SCM-Server";
 const out = path.join(root, "dist", outName);
 const app = path.join(out, "app");
 const run = (cmd: string, args: string[], cwd = root) => execFileSync(cmd, args, { cwd, stdio: "inherit" });
@@ -49,7 +50,7 @@ cpSync(path.join(root, "server/db/migrations"), path.join(app, "migrations"), { 
 // 3. The password-hashing package with the native binary for the target platform
 const argon = "@node-rs/argon2";
 writeFileSync(path.join(app, "package.json"), JSON.stringify({ name: "edge-scm-server", private: true, type: "module", dependencies: { [argon]: pkg.dependencies[argon].replace(/^\^/, "") } }, null, 2));
-run("npm", ["install", "--omit=dev", "--no-package-lock", "--no-audit", "--no-fund", ...(target === "win" ? ["--os=win32", "--cpu=x64"] : [])], app);
+run("npm", ["install", "--omit=dev", "--no-package-lock", "--no-audit", "--no-fund", ...(target === "win" ? ["--os=win32", "--cpu=x64"] : target === "ubuntu" ? ["--os=linux", "--cpu=x64"] : [])], app);
 
 // 4. Templates for loading EDGE's own data
 cpSync(path.join(root, "deploy/templates"), path.join(out, "templates"), { recursive: true });
@@ -90,6 +91,22 @@ PostgreSQL is installed separately from postgresql.org (PostgreSQL licence).
   rmSync(zip, { force: true });
   run("zip", ["-qr", "-9", zip, outName], path.join(root, "dist"));
   console.log(`\nBuilt ${zip}`);
+} else if (target === "ubuntu") {
+  const tmp = path.join(root, "dist", "server-tmp");
+  rmSync(tmp, { recursive: true, force: true });
+  mkdirSync(tmp, { recursive: true });
+  run("npm", ["pack", `node-linux-x64@${NODE_VERSION}`, "--silent"], tmp);
+  const tgz = readdirSync(tmp).find((x) => x.endsWith(".tgz"))!;
+  run("tar", ["xzf", path.join(tmp, tgz), "-C", tmp]);
+  mkdirSync(path.join(out, "node/bin"), { recursive: true });
+  cpSync(path.join(tmp, "package/bin/node"), path.join(out, "node/bin/node"));
+  rmSync(tmp, { recursive: true, force: true });
+  for (const f of readdirSync(path.join(root, "deploy/linux"))) cpSync(path.join(root, "deploy/linux", f), path.join(out, f));
+  writeFileSync(path.join(out, "THIRD-PARTY.txt"), `Third-party software in this package (all free, no licence fees):\n- Node.js ${NODE_VERSION} (node/bin/node), MIT licence - https://nodejs.org\n- JavaScript libraries bundled into app/*.mjs: see docs/THIRD_PARTY.md in the source repository.\nPostgreSQL is installed from Ubuntu's own packages (PostgreSQL licence).\n`);
+  const tarball = path.join(root, "dist", "EDGE-SCM-Server-Ubuntu.tar.gz");
+  rmSync(tarball, { force: true });
+  run("tar", ["czf", tarball, outName], path.join(root, "dist"));
+  console.log(`\nBuilt ${tarball}`);
 } else {
   writeFileSync(path.join(out, "edge.sh"), '#!/bin/sh\ncd "$(dirname "$0")"\nexec node --env-file=config/edge.env app/edge-cli.mjs "$@"\n', { mode: 0o755 });
   writeFileSync(path.join(out, "start.sh"), '#!/bin/sh\ncd "$(dirname "$0")"\nexec node --env-file=config/edge.env app/start-server.mjs\n', { mode: 0o755 });

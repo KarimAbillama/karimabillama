@@ -9,6 +9,21 @@ once and reused: a project, supplier, item or cost code is one record shared by 
 
 ## What works today
 
+**Version 2: coordination between design, site and office** (version 1 is kept: see `docs/VERSIONS.md`)
+
+- **Drawings that reach site.** A revision's PDF is stored on EDGE's server and sent to named people and
+  subcontractor contacts; each confirms receipt and withdrawal of old copies. Site phones show only the
+  current set, with new revisions flagged.
+- **Site queries.** Asked from the phone with photos, to one person, with a due date (urgent: next working
+  day). Answered, sent back or closed in the system; one click turns a query into an RFI to the consultant.
+- **Meetings and actions.** Minutes are written in the system and locked when issued; every action has one
+  owner and a due date.
+- **Coordination board.** Every open item on a project (queries, actions, drawing receipts, RFIs, submittals)
+  grouped by who holds it, late first. Each person's "Waiting on you" list; a coordination rating on the
+  owner's overview.
+- **Alerts.** Emails through EDGE's own mail server (assignment + morning summary), WhatsApp share links,
+  two-step sign-in with an authenticator app so phones can reach the office server safely.
+
 **Project control (for the owner and project managers)**
 
 - **All projects at a glance.** The owner's start page rates every project red, amber or green on
@@ -176,7 +191,12 @@ The restore check confirms the following:
 
 Agree recovery targets and schedule automated backups before any production use.
 
-## Installing on EDGE's own Windows Server
+## Installing on EDGE's own server (Ubuntu recommended, or Windows)
+
+Ubuntu Server 24.04: `npm run build:server -- ubuntu` makes `dist/EDGE-SCM-Server-Ubuntu.tar.gz` (with its own
+Node.js); on the server `sudo ./install.sh`. See `deploy/linux/README-SERVER-LINUX.txt`.
+
+### Windows Server
 
 `npm run build:server` creates `dist/EDGE-SCM-Server-Windows.zip`. It contains Node.js, the app,
 a Windows service wrapper, the installer and backup scripts, and CSV templates for loading EDGE's

@@ -1,5 +1,5 @@
 <#
-  EDGE SCM - database backup. Runs every night from Task Scheduler (set up by install.ps1).
+  EDGE SCM - database and stored-files backup. Runs every night from Task Scheduler (set up by install.ps1).
   You can also run it by hand:  powershell -ExecutionPolicy Bypass -File .\backup.ps1
   Writes backups\edge-YYYYMMDD-HHMM.dump plus a .sha256 checksum, keeps BACKUP_KEEP_DAYS days,
   and copies each backup to BACKUP_COPY_TO (e.g. a NAS share) when that is set in config\edge.env.
@@ -31,6 +31,14 @@ if ($LASTEXITCODE -ne 0) { Log "ERROR: pg_dump failed (exit $LASTEXITCODE)"; exi
 $hash = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
 Set-Content -Path "$file.sha256" -Value "$hash  $(Split-Path -Leaf $file)" -Encoding ASCII
 Log "Backup written: $file ($([math]::Round((Get-Item $file).Length / 1MB, 1)) MB)"
+
+# Stored files (drawings, photos): mirror the folder next to the database backups (version 2).
+$filesDir = if ($cfg["FILES_DIR"]) { $cfg["FILES_DIR"] } else { Join-Path $Root "data\files" }
+if (Test-Path $filesDir) {
+  robocopy $filesDir (Join-Path $dir "files") /E /XO /R:2 /W:5 /NP /NFL /NDL | Out-Null
+  if ($LASTEXITCODE -ge 8) { Log "ERROR: copying stored files failed (robocopy $LASTEXITCODE)" } else { Log "Stored files copied to $(Join-Path $dir 'files')" }
+  if ($cfg["BACKUP_COPY_TO"]) { robocopy $filesDir (Join-Path $cfg["BACKUP_COPY_TO"] "files") /E /XO /R:2 /W:5 /NP /NFL /NDL | Out-Null }
+}
 
 if ($cfg["BACKUP_COPY_TO"]) {
   try { Copy-Item $file, "$file.sha256" -Destination $cfg["BACKUP_COPY_TO"] -Force; Log "Copied to $($cfg['BACKUP_COPY_TO'])" }

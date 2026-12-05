@@ -37,6 +37,15 @@ project report, plus transfers, reservations, stock card, action dashboard, CSV 
 - Programme baseline from Primavera P6 (XER or Excel activity list); site progress per activity replaces the Excel
   tracker; S-curve, days behind, forecast finish, look-aheads; owner overview uses it
 
+**Version 2: coordination first** ✅ built and tested (December 2026, after EDGE named alignment and transparency
+between design, site and office as the priority; version 1 is commit 6aa17e2, see `docs/VERSIONS.md`)
+
+- Files and photos stored on EDGE's server; drawing distribution with receipts; current drawings on the phone
+- Site queries with one owner and a due date, escalation to RFIs; meetings with locked minutes and owned actions
+- Coordination board (who holds what, late first), "Waiting on you" list, coordination rating on the overview
+- Email alerts and morning summary through EDGE's mail server; WhatsApp share links; two-step sign-in
+- Ubuntu Server installer alongside the Windows one; backups include stored files
+
 **Deployment on EDGE's Windows Server** ✅ installer, Windows service, HTTPS, nightly backups, restore test,
 CSV import of EDGE's own data, temporary passwords with forced change
 

@@ -4,6 +4,7 @@
  *   edge create-admin <email> <name>  create the first administrator (prints a temporary password)
  *   edge import <folder> [--dry-run]  load projects, companies, staff, items… from CSV templates
  *   edge reset-password <email>       give someone a new temporary password
+ *   edge reset-2fa <email>            turn off someone's two-step sign-in (lost phone); they set it up again
  *   edge check                        check the database connection and show what is loaded
  * Reads DATABASE_URL (and ORG_NAME) from the environment / edge.env.
  */
@@ -15,7 +16,8 @@ import { runMigrations } from "./db/migrate.js";
 import { baseSeed } from "./db/baseSeed.js";
 import { roles, userRoles, users } from "./db/schema.js";
 import { IMPORT_FILES, importMasters, resetPassword, tempPassword } from "./services/importMasters.js";
-import { hashPassword } from "./auth/sessions.js";
+import { disableTotp, hashPassword } from "./auth/sessions.js";
+import { audit } from "./lib/audit.js";
 import { businessToday } from "./lib/dates.js";
 
 const [cmd, ...args] = process.argv.slice(2);
@@ -78,6 +80,15 @@ async function main() {
       out(`New temporary password for ${r.fullName} (${r.email}): ${r.password}`);
       return 0;
     }
+    case "reset-2fa": {
+      const email = (args[0] ?? "").trim().toLowerCase();
+      const [u] = email ? await db.select().from(users).where(eq(users.email, email)) : [];
+      if (!u) { out(email ? `No account for ${email}.` : "Usage: edge reset-2fa <email>"); return 1; }
+      await disableTotp(db, u.id);
+      await audit(db, null, "auth.2fa_reset", "user", u.id, null, { by: "server console" });
+      out(`Two-step sign-in turned off for ${email}. They will be asked to set it up again at their next sign-in.`);
+      return 0;
+    }
     case "check": {
       const counts = await db.execute<Record<string, number>>(sql`select
         (select count(*)::int from projects) as projects, (select count(*)::int from users) as users,
@@ -89,7 +100,7 @@ async function main() {
       return 0;
     }
     default:
-      out("Commands: migrate | create-admin <email> <name> | import <folder> [--dry-run] | reset-password <email> | check");
+      out("Commands: migrate | create-admin <email> <name> | import <folder> [--dry-run] | reset-password <email> | reset-2fa <email> | check");
       return cmd ? 2 : 0;
   }
 }

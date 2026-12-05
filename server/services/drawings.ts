@@ -7,7 +7,8 @@
  */
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { DB, DbOrTx } from "../db/client.js";
-import { drawingRevisions, drawings, projects, rfis, users, type DrawingPurpose } from "../db/schema.js";
+import { drawingRevisions, drawings, files, projects, rfis, users, type DrawingPurpose } from "../db/schema.js";
+import { distributionsFor } from "./coordination.js";
 import { type Actor, projectScope, requirePerm, requireProject } from "../auth/actor.js";
 import { audit } from "../lib/audit.js";
 import { businessToday } from "../lib/dates.js";
@@ -18,6 +19,14 @@ export type RevisionState = "current_construction" | "latest" | "superseded";
 
 export interface RevisionInput {
   revision: string; issueDate: string; purpose: DrawingPurpose; transmittalRef?: string | null; fileRef?: string | null; distribution?: string | null; notes?: string | null;
+  /** A PDF already uploaded to the project (version 2). */
+  fileId?: string | null;
+}
+
+async function checkFile(db: DbOrTx, projectId: string, fileId: string | null | undefined) {
+  if (!fileId) return;
+  const [f] = await db.select().from(files).where(eq(files.id, fileId));
+  if (!f || f.projectId !== projectId) throw rule("FILE_NOT_ON_PROJECT", "The drawing file does not belong to this project.");
 }
 
 type Rev = typeof drawingRevisions.$inferSelect;
@@ -43,6 +52,7 @@ export async function createDrawing(db: DB, actor: Actor, input: { projectId: st
   requireProject(actor, input.projectId, "Project");
   if (!input.number.trim() || !input.title.trim()) throw rule("REQUIRED", "Enter the drawing number and title.");
   checkRevision(input.firstRevision);
+  await checkFile(db, input.projectId, input.firstRevision.fileId);
   try {
     return await db.transaction(async (tx) => {
       const [d] = await tx.insert(drawings).values({ projectId: input.projectId, number: input.number.trim(), title: input.title.trim(), discipline: input.discipline, createdBy: actor.userId }).returning();
@@ -58,7 +68,7 @@ export async function createDrawing(db: DB, actor: Actor, input: { projectId: st
 
 const revValues = (r: RevisionInput) => ({
   revision: r.revision.trim(), issueDate: r.issueDate, purpose: r.purpose, transmittalRef: r.transmittalRef ?? null, fileRef: r.fileRef ?? null,
-  distribution: r.distribution ?? null, notes: r.notes ?? null,
+  distribution: r.distribution ?? null, notes: r.notes ?? null, fileId: r.fileId ?? null,
 });
 
 export async function addRevision(db: DB, actor: Actor, drawingId: string, input: RevisionInput) {
@@ -67,6 +77,7 @@ export async function addRevision(db: DB, actor: Actor, drawingId: string, input
   const [d] = await db.select().from(drawings).where(eq(drawings.id, drawingId));
   if (!d) throw notFound("Drawing");
   requireProject(actor, d.projectId, "Drawing");
+  await checkFile(db, d.projectId, input.fileId);
   try {
     return await db.transaction(async (tx) => {
       const [r] = await tx.insert(drawingRevisions).values({ drawingId, ...revValues(input), recordedBy: actor.userId }).returning();
@@ -114,7 +125,8 @@ export async function getDrawing(db: DbOrTx, actor: Actor, id: string) {
     ? await db.select({ id: rfis.id, number: rfis.number, subject: rfis.subject, status: rfis.status, drawingRevisionId: rfis.drawingRevisionId })
       .from(rfis).where(inArray(rfis.drawingRevisionId, states.map((s) => s.id))).orderBy(desc(rfis.createdAt))
     : [];
-  return { ...row.d, projectCode: row.projectCode, projectName: row.projectName, revisions: states,
+  const dist = await distributionsFor(db, states.map((s) => s.id));
+  return { ...row.d, projectCode: row.projectCode, projectName: row.projectName, revisions: states.map((s) => ({ ...s, distributions: dist.filter((x) => x.revisionId === s.id) })),
     rfis: linkedRfis.map((r) => ({ ...r, revision: states.find((s) => s.id === r.drawingRevisionId)?.revision ?? null })) };
 }
 

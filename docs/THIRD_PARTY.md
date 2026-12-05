@@ -9,6 +9,8 @@
 | pg | PostgreSQL driver | MIT |
 | zod | Input validation | MIT |
 | decimal.js | Exact decimal arithmetic | MIT |
+| nodemailer | Email alerts through EDGE's own mail server (v2) | MIT-0 |
+| qrcode | QR code for setting up two-step sign-in (v2) | MIT |
 | @node-rs/argon2 | Password hashing | MIT |
 | react, react-dom, react-router-dom | Web UI | MIT |
 | tsx | Runs TypeScript on the server | MIT |
@@ -41,7 +43,7 @@ production. That tool is not bundled.
 |---|---|---|
 | PostgreSQL 16 | PostgreSQL Licence (permissive) | Free to self-host. A managed database is a monthly fee (depends on provider and region, see Q9). |
 | Docker (local dev only) | Docker Desktop terms apply for larger companies | Check Docker Desktop licensing for EDGE's company size, or use an alternative such as Podman or a native Postgres install. |
-| Hosting | — | EDGE's own Windows Server (existing). No cloud fees. |
+| Hosting | — | EDGE's own server in the office: Ubuntu Server 24.04 (free) recommended, or Windows Server (server licence + user CALs). No cloud fees. |
 | HTTPS certificate | — | From EDGE's IT/domain provider; a self-signed one works for testing. |
 
 No paid SaaS, AI service or external API is used by the application.

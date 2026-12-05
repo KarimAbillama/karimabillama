@@ -57,6 +57,10 @@ Regenerate with `npx tsx scripts/permission-matrix.ts`.
 | `contract.manage` | Record contract terms, guarantees and insurances; import and confirm the contract BOQ; set cost budgets |  |  | ✔ | ✔ |  |  |  |  |  |  | ✔ |  |  |
 | `programme.manage` | Import programme baselines (Primavera P6 or CSV) |  |  | ✔ | ✔ |  |  |  | ✔ |  |  |  |  |  |
 | `site.progress` | Update activity progress and measured BOQ quantities from site |  |  | ✔ | ✔ | ✔ |  |  | ✔ |  |  | ✔ |  |  |
+| `query.raise` | Raise site queries to the office, design team or a subcontractor |  |  | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |  |  | ✔ |  |  |
+| `action.create` | Create actions with an owner and a due date |  | ✔ | ✔ | ✔ | ✔ |  | ✔ | ✔ | ✔ |  | ✔ |  |  |
+| `meeting.manage` | Write and issue minutes of meetings |  |  | ✔ | ✔ |  |  | ✔ | ✔ |  |  |  |  |  |
+| `coordination.manage` | Reassign, answer on behalf, escalate and cancel queries and actions; record receipts for companies |  |  | ✔ | ✔ |  |  | ✔ |  |  |  |  |  |  |
 | *Project scope* | | all | all | all | assigned | assigned | assigned | assigned | assigned | all | assigned | assigned | all | all |
 
 Abbreviations: Dir = Owner/Director, Ops = Operations Manager, PM = Project Manager, SE = Site

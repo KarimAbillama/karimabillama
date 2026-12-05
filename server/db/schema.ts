@@ -25,6 +25,7 @@ import {
   index,
   uniqueIndex,
   check,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
 const qty = (name: string) => numeric(name, { precision: 18, scale: 4 });
@@ -60,6 +61,14 @@ export const users = pgTable("users", {
   lastLoginAt: ts("last_login_at"),
   // Set for accounts created with a temporary password; cleared when the user sets their own (A-40).
   mustChangePassword: boolean("must_change_password").notNull().default(false),
+  // Two-step sign-in (TOTP, RFC 6238). The secret is only set once the person confirms a code (A-53).
+  totpSecret: text("totp_secret"),
+  totpEnabledAt: ts("totp_enabled_at"),
+  // SHA-256 hashes of one-time recovery codes; a used code is removed.
+  totpRecoveryHashes: jsonb("totp_recovery_hashes").$type<string[]>(),
+  // Email alerts: "instant" (each assignment + morning summary), "daily" (summary only), "off".
+  emailAlerts: text("email_alerts").notNull().default("instant").$type<"instant" | "daily" | "off">(),
+  phone: text("phone"),
   createdAt: createdAt(),
 }, (t) => [unique("users_email_unique").on(t.email), check("users_email_lower", sql`${t.email} = lower(${t.email})`)]);
 
@@ -729,6 +738,8 @@ export const drawingRevisions = pgTable("drawing_revisions", {
   transmittalRef: text("transmittal_ref"),
   // Where the PDF is kept until file storage exists, e.g. a path on EDGE's file server.
   fileRef: text("file_ref"),
+  // The PDF stored in the system (version 2); file_ref stays for paths on EDGE's file server.
+  fileId: uuid("file_id").references((): AnyPgColumn => files.id),
   distribution: text("distribution"),
   notes: text("notes"),
   recordedBy: uuid("recorded_by").notNull().references(() => users.id),
@@ -981,3 +992,172 @@ export const activityProgress = pgTable("activity_progress", {
   check("activity_progress_pct_chk", sql`${t.pctComplete} between 0 and 100`),
   check("activity_progress_dates_chk", sql`${t.actualFinish} is null or (${t.actualStart} is not null and ${t.actualFinish} >= ${t.actualStart})`),
 ]);
+
+
+// ───────────────────────────── Version 2: coordination ─────────────────────────────
+
+/** Files stored on EDGE's server (drawings, photos, documents). Content lives on disk under FILES_DIR. */
+export const files = pgTable("files", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  projectId: uuid("project_id").references(() => projects.id),
+  sha256: text("sha256").notNull(),
+  originalName: text("original_name").notNull(),
+  mime: text("mime").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  storageKey: text("storage_key").notNull(),
+  uploadedBy: uuid("uploaded_by").notNull().references(() => users.id),
+  uploadedAt: createdAt(),
+}, (t) => [index("files_project_idx").on(t.projectId), check("files_size_chk", sql`${t.sizeBytes} > 0`)]);
+
+/** Which record a file belongs to (a photo on a query, a drawing PDF on a revision...). */
+export const fileLinks = pgTable("file_links", {
+  fileId: uuid("file_id").notNull().references(() => files.id),
+  entityType: text("entity_type").notNull(),
+  entityId: uuid("entity_id").notNull(),
+  createdBy: uuid("created_by").notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [primaryKey({ columns: [t.fileId, t.entityType, t.entityId] }), index("file_links_entity_idx").on(t.entityType, t.entityId)]);
+
+/** A drawing revision sent to a person (or a company contact) who must confirm receipt (A-49). */
+export const drawingDistributions = pgTable("drawing_distributions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  revisionId: uuid("revision_id").notNull().references(() => drawingRevisions.id),
+  recipientUserId: uuid("recipient_user_id").references(() => users.id),
+  recipientCompanyId: uuid("recipient_company_id").references(() => companies.id),
+  recipientName: text("recipient_name"),
+  dueDate: date("due_date", { mode: "string" }).notNull(),
+  sentBy: uuid("sent_by").notNull().references(() => users.id),
+  sentAt: createdAt(),
+  acknowledgedAt: ts("acknowledged_at"),
+  acknowledgedBy: uuid("acknowledged_by").references(() => users.id),
+  ackNote: text("ack_note"),
+}, (t) => [
+  index("drawing_distributions_rev_idx").on(t.revisionId),
+  index("drawing_distributions_user_idx").on(t.recipientUserId),
+  check("drawing_distributions_recipient_chk", sql`(${t.recipientUserId} is not null) <> (${t.recipientCompanyId} is not null)`),
+  check("drawing_distributions_ack_chk", sql`(${t.acknowledgedAt} is null) = (${t.acknowledgedBy} is null)`),
+]);
+
+export type QueryStatus = "open" | "answered" | "closed" | "escalated" | "cancelled";
+
+/** Questions from site to the office, design team or a subcontractor, with one owner and a due date (A-50). */
+export const siteQueries = pgTable("site_queries", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  number: text("number").notNull(),
+  projectId: uuid("project_id").notNull().references(() => projects.id),
+  discipline: text("discipline").notNull(),
+  subject: text("subject").notNull(),
+  question: text("question").notNull(),
+  location: text("location"),
+  blockedActivity: text("blocked_activity"),
+  priority: text("priority").notNull().default("normal").$type<"normal" | "urgent">(),
+  assigneeUserId: uuid("assignee_user_id").references(() => users.id),
+  assigneeCompanyId: uuid("assignee_company_id").references(() => companies.id),
+  dueDate: date("due_date", { mode: "string" }).notNull(),
+  status: text("status").notNull().default("open").$type<QueryStatus>(),
+  answer: text("answer"),
+  answeredBy: uuid("answered_by").references(() => users.id),
+  answeredAt: ts("answered_at"),
+  rfiId: uuid("rfi_id").references(() => rfis.id),
+  raisedBy: uuid("raised_by").notNull().references(() => users.id),
+  closedAt: ts("closed_at"),
+  version: integer("version").notNull().default(1),
+  createdAt: createdAt(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  unique("site_queries_number_unique").on(t.number),
+  index("site_queries_project_idx").on(t.projectId, t.status),
+  check("site_queries_status_chk", sql`${t.status} in ('open','answered','closed','escalated','cancelled')`),
+  check("site_queries_priority_chk", sql`${t.priority} in ('normal','urgent')`),
+  check("site_queries_owner_chk", sql`(${t.assigneeUserId} is not null) <> (${t.assigneeCompanyId} is not null)`),
+]);
+
+/** Each step of a query (raised, answered, returned, closed...), kept as history (append-only). */
+export const siteQueryEvents = pgTable("site_query_events", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  queryId: uuid("query_id").notNull().references(() => siteQueries.id),
+  fromStatus: text("from_status"),
+  toStatus: text("to_status").notNull(),
+  note: text("note"),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("site_query_events_query_idx").on(t.queryId)]);
+
+export type MeetingType = "progress" | "coordination" | "design" | "safety" | "client" | "subcontractor" | "other";
+
+/** Minutes of meeting. Once issued, the minutes are locked; actions keep moving (A-51). */
+export const meetings = pgTable("meetings", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  number: text("number").notNull(),
+  projectId: uuid("project_id").notNull().references(() => projects.id),
+  type: text("type").notNull().$type<MeetingType>(),
+  title: text("title").notNull(),
+  meetingDate: date("meeting_date", { mode: "string" }).notNull(),
+  location: text("location"),
+  attendees: text("attendees"),
+  minutes: text("minutes").notNull().default(""),
+  nextMeetingDate: date("next_meeting_date", { mode: "string" }),
+  status: text("status").notNull().default("draft").$type<"draft" | "issued">(),
+  issuedAt: ts("issued_at"),
+  issuedBy: uuid("issued_by").references(() => users.id),
+  createdBy: uuid("created_by").notNull().references(() => users.id),
+  version: integer("version").notNull().default(1),
+  createdAt: createdAt(),
+}, (t) => [
+  unique("meetings_number_unique").on(t.number),
+  index("meetings_project_idx").on(t.projectId, t.meetingDate),
+  check("meetings_type_chk", sql`${t.type} in ('progress','coordination','design','safety','client','subcontractor','other')`),
+  check("meetings_status_chk", sql`${t.status} in ('draft','issued')`),
+]);
+
+export type ActionStatus = "open" | "done" | "cancelled";
+
+/** An action with one owner and a due date: from a meeting, or raised directly (A-51). */
+export const actions = pgTable("actions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  number: text("number").notNull(),
+  projectId: uuid("project_id").notNull().references(() => projects.id),
+  meetingId: uuid("meeting_id").references(() => meetings.id),
+  title: text("title").notNull(),
+  details: text("details"),
+  ownerUserId: uuid("owner_user_id").references(() => users.id),
+  ownerCompanyId: uuid("owner_company_id").references(() => companies.id),
+  dueDate: date("due_date", { mode: "string" }).notNull(),
+  priority: text("priority").notNull().default("normal").$type<"normal" | "urgent">(),
+  status: text("status").notNull().default("open").$type<ActionStatus>(),
+  closeNote: text("close_note"),
+  closedAt: ts("closed_at"),
+  closedBy: uuid("closed_by").references(() => users.id),
+  createdBy: uuid("created_by").notNull().references(() => users.id),
+  version: integer("version").notNull().default(1),
+  createdAt: createdAt(),
+}, (t) => [
+  unique("actions_number_unique").on(t.number),
+  index("actions_project_idx").on(t.projectId, t.status),
+  index("actions_owner_idx").on(t.ownerUserId, t.status),
+  check("actions_status_chk", sql`${t.status} in ('open','done','cancelled')`),
+  check("actions_priority_chk", sql`${t.priority} in ('normal','urgent')`),
+  check("actions_owner_chk", sql`(${t.ownerUserId} is not null) <> (${t.ownerCompanyId} is not null)`),
+  check("actions_close_chk", sql`${t.status} = 'open' or ${t.closedAt} is not null`),
+]);
+
+/** Emails waiting to be sent through EDGE's own mail server. Sent rows are kept as a log. */
+export const emailOutbox = pgTable("email_outbox", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  toEmail: text("to_email").notNull(),
+  subject: text("subject").notNull(),
+  body: text("body").notNull(),
+  kind: text("kind").notNull(),
+  createdAt: createdAt(),
+  sentAt: ts("sent_at"),
+  attempts: integer("attempts").notNull().default(0),
+  lastError: text("last_error"),
+}, (t) => [index("email_outbox_pending_idx").on(t.sentAt, t.createdAt)]);
+
+/** Second step of a sign-in: password accepted, code still needed. Only a hash of the token is stored. */
+export const loginChallenges = pgTable("login_challenges", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: ts("expires_at").notNull(),
+  attempts: integer("attempts").notNull().default(0),
+});

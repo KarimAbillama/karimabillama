@@ -114,6 +114,13 @@ balance). Both are polymorphic references, so they are indexed but have no forei
 | `project_budgets` | Cost budget per project and cost code | amount ≥ 0 |
 | `programme_baselines` | Imported P6 / CSV baselines; one current per project, older ones kept | partial unique index on current |
 | `programme_activities` | Activities of a baseline: P6 activity ID, WBS, planned dates, duration, milestone, weight | unique ID per baseline; **append-only** (trigger) |
+| `files`, `file_links` | (v2) Stored drawings, photos, documents (content on disk by SHA-256) and the record each belongs to | **append-only** (trigger) |
+| `drawing_distributions` | (v2) A revision sent to a person or company, with due date and receipt | one recipient; confirmed once, never undone (trigger) |
+| `site_queries`, `site_query_events` | (v2) Site questions with one owner, due date, answer, link to an RFI; every step | one owner (CHECK); events **append-only** |
+| `meetings` | (v2) Minutes of meeting | **locked once issued** (trigger) |
+| `actions` | (v2) Actions with one owner and a due date, from a meeting or direct | one owner (CHECK) |
+| `email_outbox` | (v2) Email alerts queued and the sending log | — |
+| `login_challenges` | (v2) Second step of sign-in (hash of a short-lived token) | expires in 5 minutes, 5 attempts |
 | `activity_progress` | Site progress per activity ID: %, actual start/finish, remark | 0–100; finish ≥ start; **append-only** (trigger) |
 
 ## Planned (not yet created)

@@ -83,9 +83,20 @@ Later, without VPN (only with a proper certificate):
   because the sign-in page would then be reachable from the internet.
 
 
+4b. VERSION 2 SETTINGS (config\edge.env, then restart the "EDGE SCM" service)
+  REQUIRE_2FA=true   everyone signs in with a password and a code from an
+                     authenticator app. Turn on BEFORE opening port 443 to the
+                     internet. Lost phone:  .\edge.cmd reset-2fa person@yourcompany.ae
+  PUBLIC_URL         the address people use, for links in emails/WhatsApp.
+  SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM   email alerts through
+                     your mail server (Microsoft 365: smtp.office365.com, 587).
+  FILES_DIR          where drawings and photos are stored (default data\files);
+                     included in the nightly backup.
+
+
 5. BACKUPS (automatic)
 ----------------------
-- Every night at 01:30 the database is saved to C:\EDGE-SCM\backups
+- Every night at 01:30 the database and the stored drawings/photos are saved to C:\EDGE-SCM\backups
   (30 days are kept). Task Scheduler: "EDGE SCM daily backup".
 - IMPORTANT: also keep a copy away from this server. Set BACKUP_COPY_TO in
   config\edge.env to a NAS or another server share, e.g. \\nas\EDGE-Backups

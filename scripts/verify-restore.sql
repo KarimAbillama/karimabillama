@@ -6,7 +6,7 @@ left join (select item_id, location_id, status, sum(qty_delta) q from stock_move
   on m.item_id = b.item_id and m.location_id = b.location_id and m.status = b.status
 where b.qty <> coalesce(m.q, 0);
 
-\echo '2. Append-only triggers are present (expect 11, plus 1 response lock and 1 BOQ lock)'
+\echo '2. Append-only triggers are present (expect 13, plus 1 response lock and 1 BOQ lock)'
 select count(*) filter (where tgname like '%append_only') as append_only_triggers,
        count(*) filter (where tgname = 'submittal_revisions_response_locked') as response_lock,
        count(*) filter (where tgname = 'boq_lines_frozen_when_confirmed') as boq_lock
@@ -32,3 +32,7 @@ select (select count(*) from rfis) as rfis, (select count(*) from rfi_events) as
 \echo '7. Contract, BOQ and programme records'
 select (select count(*) from contracts) as contracts, (select count(*) from boq_lines) as boq_lines, (select count(*) from boq_measurements) as boq_measurements,
        (select count(*) from programme_baselines) as baselines, (select count(*) from programme_activities) as activities, (select count(*) from activity_progress) as activity_progress;
+
+\echo '8. Coordination records'
+select (select count(*) from files) as files, (select count(*) from drawing_distributions) as drawing_distributions, (select count(*) from site_queries) as site_queries,
+       (select count(*) from meetings) as meetings, (select count(*) from actions) as actions;

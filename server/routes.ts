@@ -27,6 +27,8 @@ import * as dwg from "./services/drawings.js";
 import { addProgressUpdate, overview, progressHistory } from "./services/overview.js";
 import * as ct from "./services/contracts.js";
 import * as prg from "./services/programme.js";
+import * as co from "./services/coordination.js";
+import { INLINE_MIMES, MAX_FILE_BYTES, open as openStoredFile } from "./lib/fileStore.js";
 
 const uuid = z.string().uuid();
 const decimalStr = z.union([z.string(), z.number()]).transform((v) => String(v).trim()).refine((v) => /^-?\d+(\.\d+)?$/.test(v), "Must be a number");
@@ -61,6 +63,14 @@ const rfiBody = z.object({
 });
 const revisionBody = z.object({
   revision: z.string().trim().min(1).max(20), issueDate: isoDate, purpose: z.enum(dwg.PURPOSES), transmittalRef: optText, fileRef: optText, distribution: optText, notes: optText,
+  fileId: uuid.nullish(),
+});
+const fileIds = z.array(uuid).max(20).optional();
+const ownerFields = { ownerUserId: uuid.nullish(), ownerCompanyId: uuid.nullish() };
+const actionBody = z.object({ title: z.string().trim().min(1).max(500), details: optText, ...ownerFields, dueDate: isoDate, priority: z.enum(["normal", "urgent"]).default("normal") });
+const meetingBody = z.object({
+  type: z.enum(co.MEETING_TYPES), title: z.string().trim().min(1).max(300), meetingDate: isoDate, location: optText, attendees: z.string().max(5000).nullish(),
+  minutes: z.string().max(100_000).default(""), nextMeetingDate: isoDate.nullish(),
 });
 const siteReportBody = z.object({
   projectId: uuid, siteId: uuid.nullish(), reportDate: isoDate, weather: optText, workDone: z.string().trim().max(5000), issues: optText,
@@ -516,10 +526,85 @@ export async function registerRoutes(app: FastifyInstance, db: DB) {
     return prg.activityHistory(db, actorOf(req), p.projectId, p.code);
   });
 
+  // ───────────── Version 2: coordination ─────────────
+  // Files arrive as the raw request body (drawings, photos), up to 50 MB.
+  app.addContentTypeParser(["application/octet-stream"], { parseAs: "buffer", bodyLimit: MAX_FILE_BYTES + 1024 }, (_req, body, done) => done(null, body));
+  app.post("/api/projects/:projectId/files", { bodyLimit: MAX_FILE_BYTES + 1024 }, async (req) => {
+    const q = z.object({ name: z.string().min(1).max(300) }).parse(req.query);
+    if (!Buffer.isBuffer(req.body)) throw rule("FILE_REQUIRED", "Send the file as the request body.");
+    return co.uploadFile(db, actorOf(req), { projectId: pid(req), name: q.name, data: req.body });
+  });
+  app.get("/api/files/:id", async (req, reply) => {
+    const f = await co.fileForDownload(db, actorOf(req), idParam.parse(req.params).id);
+    const stream = openStoredFile(f.storageKey);
+    if (!stream) throw notFound("File content");
+    const disposition = INLINE_MIMES.includes(f.mime) && (req.query as { download?: string }).download !== "1" ? "inline" : "attachment";
+    return reply.header("content-type", f.mime).header("content-length", String(f.sizeBytes)).header("x-content-type-options", "nosniff")
+      .header("cache-control", "private, max-age=3600").header("content-security-policy", "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'")
+      .header("content-disposition", `${disposition}; filename="${f.originalName.replace(/[^\w.\- ]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(f.originalName)}`)
+      .send(stream);
+  });
+  app.get("/api/projects/:projectId/people", async (req) => {
+    const a = actorOf(req);
+    requirePerm(a, "project.view");
+    requireProject(a, pid(req), "Project");
+    return co.projectPeople(db, pid(req));
+  });
+  app.post("/api/drawing-revisions/:id/distribute", async (req) => {
+    const b = z.object({ userIds: z.array(uuid).max(200).default([]), companies: z.array(z.object({ companyId: uuid, contactName: optText })).max(50).default([]), dueDate: isoDate.nullish() }).parse(req.body);
+    return co.distributeRevision(db, actorOf(req), idParam.parse(req.params).id, b);
+  });
+  app.post("/api/drawing-distributions/:id/acknowledge", async (req) => co.acknowledgeDistribution(db, actorOf(req), idParam.parse(req.params).id, z.object({ note: optText }).parse(req.body ?? {})));
+  app.get("/api/projects/:projectId/current-drawings", async (req) => co.currentDrawings(db, actorOf(req), pid(req)));
+
+  app.get("/api/queries", async (req) => {
+    const q = z.object({ projectId: uuid.optional(), status: z.string().max(20).optional(), mine: z.coerce.boolean().optional() }).parse(req.query);
+    return co.listQueries(db, actorOf(req), q);
+  });
+  app.post("/api/queries", async (req) => {
+    const b = z.object({
+      projectId: uuid, discipline: z.enum(co.DISCIPLINES), subject: z.string().trim().min(1).max(300), question: z.string().trim().min(1).max(10_000), location: optText, blockedActivity: optText,
+      priority: z.enum(["normal", "urgent"]).default("normal"), assigneeUserId: uuid.nullish(), assigneeCompanyId: uuid.nullish(), dueDate: isoDate.nullish(), fileIds,
+    }).parse(req.body);
+    return co.createQuery(db, actorOf(req), b);
+  });
+  app.get("/api/queries/:id", async (req) => co.getQuery(db, actorOf(req), idParam.parse(req.params).id));
+  app.post("/api/queries/:id/answer", async (req) => co.answerQuery(db, actorOf(req), idParam.parse(req.params).id, z.object({ answer: z.string().trim().min(1).max(10_000), fileIds, version: z.number().int().optional() }).parse(req.body)));
+  app.post("/api/queries/:id/close", async (req) => co.closeQuery(db, actorOf(req), idParam.parse(req.params).id, z.object({ note: optText }).parse(req.body ?? {})));
+  app.post("/api/queries/:id/return", async (req) => co.returnQuery(db, actorOf(req), idParam.parse(req.params).id, z.object({ note: z.string().trim().min(1).max(2000) }).parse(req.body)));
+  app.post("/api/queries/:id/reassign", async (req) => {
+    const b = z.object({ userId: uuid.nullish(), companyId: uuid.nullish(), dueDate: isoDate.nullish(), note: z.string().trim().min(1).max(2000) }).parse(req.body);
+    return co.reassignQuery(db, actorOf(req), idParam.parse(req.params).id, b);
+  });
+  app.post("/api/queries/:id/escalate", async (req) => co.escalateQuery(db, actorOf(req), idParam.parse(req.params).id));
+  app.post("/api/queries/:id/cancel", async (req) => co.cancelQuery(db, actorOf(req), idParam.parse(req.params).id, z.object({ reason: z.string().trim().min(1).max(2000) }).parse(req.body)));
+
+  app.get("/api/actions", async (req) => {
+    const q = z.object({ projectId: uuid.optional(), status: z.enum(["open", "done", "cancelled"]).optional(), mine: z.coerce.boolean().optional(), meetingId: uuid.optional() }).parse(req.query);
+    return co.listActions(db, actorOf(req), q);
+  });
+  app.post("/api/actions", async (req) => co.createAction(db, actorOf(req), actionBody.extend({ projectId: uuid, meetingId: uuid.nullish() }).parse(req.body)));
+  app.get("/api/actions/:id", async (req) => co.getAction(db, actorOf(req), idParam.parse(req.params).id));
+  app.put("/api/actions/:id", async (req) => {
+    const b = z.object({ dueDate: isoDate.optional(), ownerUserId: uuid.nullish(), ownerCompanyId: uuid.nullish(), note: z.string().trim().min(1).max(2000), version: z.number().int().optional() }).parse(req.body);
+    return co.updateAction(db, actorOf(req), idParam.parse(req.params).id, b);
+  });
+  app.post("/api/actions/:id/complete", async (req) => co.completeAction(db, actorOf(req), idParam.parse(req.params).id, z.object({ note: optText, fileIds }).parse(req.body ?? {})));
+  app.post("/api/actions/:id/cancel", async (req) => co.cancelAction(db, actorOf(req), idParam.parse(req.params).id, z.object({ reason: z.string().trim().min(1).max(2000) }).parse(req.body)));
+
+  app.get("/api/meetings", async (req) => co.listMeetings(db, actorOf(req), z.object({ projectId: uuid.optional() }).parse(req.query)));
+  app.post("/api/meetings", async (req) => co.createMeeting(db, actorOf(req), meetingBody.extend({ projectId: uuid, actions: z.array(actionBody).max(100).default([]) }).parse(req.body)));
+  app.get("/api/meetings/:id", async (req) => co.getMeeting(db, actorOf(req), idParam.parse(req.params).id));
+  app.put("/api/meetings/:id", async (req) => co.updateMeeting(db, actorOf(req), idParam.parse(req.params).id, meetingBody.extend({ version: z.number().int() }).parse(req.body)));
+  app.post("/api/meetings/:id/issue", async (req) => co.issueMeeting(db, actorOf(req), idParam.parse(req.params).id));
+
+  app.get("/api/projects/:projectId/coordination", async (req) => co.coordinationBoard(db, actorOf(req), pid(req)));
+  app.get("/api/my-items", async (req) => co.myItems(db, actorOf(req)));
+
   /** Document history visible to anyone who can see the document itself. */
   app.get("/api/history/:type/:id", async (req) => {
     const a = actorOf(req);
-    const p = z.object({ type: z.enum(["material_request", "purchase_order", "goods_receipt", "stock_issue", "stock_transfer", "submittal", "site_report", "rfi", "drawing"]), id: uuid }).parse(req.params);
+    const p = z.object({ type: z.enum(["material_request", "purchase_order", "goods_receipt", "stock_issue", "stock_transfer", "submittal", "site_report", "rfi", "drawing", "site_query", "action", "meeting"]), id: uuid }).parse(req.params);
     if (p.type === "material_request") await mr.getMr(db, a, p.id);
     else if (p.type === "purchase_order") await po.getPo(db, a, p.id);
     else if (p.type === "goods_receipt") await po.getReceipt(db, a, p.id);
@@ -529,6 +614,9 @@ export async function registerRoutes(app: FastifyInstance, db: DB) {
     else if (p.type === "site_report") await sr.getSiteReport(db, a, p.id);
     else if (p.type === "rfi") await rfi.getRfi(db, a, p.id);
     else if (p.type === "drawing") await dwg.getDrawing(db, a, p.id);
+    else if (p.type === "site_query") await co.getQuery(db, a, p.id);
+    else if (p.type === "action") await co.getAction(db, a, p.id);
+    else if (p.type === "meeting") await co.getMeeting(db, a, p.id);
     else throw rule("UNKNOWN_TYPE", "Unknown type");
     return db.select({ id: auditEvents.id, at: auditEvents.at, action: auditEvents.action, details: auditEvents.details, userName: users.fullName })
       .from(auditEvents).leftJoin(users, eq(users.id, auditEvents.userId))

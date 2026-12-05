@@ -21,5 +21,9 @@ export function loadConfig() {
     production,
     https,
     webDir: process.env.WEB_DIR || undefined,
+    // Version 2: two-step sign-in for everyone (turn on when sites reach the server over the internet).
+    require2fa: process.env.REQUIRE_2FA === "true",
+    // Hour (Dubai time) for the morning summary email; email is off unless SMTP_HOST is set.
+    digestHour: Number(process.env.DIGEST_HOUR ?? 7),
   };
 }

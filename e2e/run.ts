@@ -7,7 +7,9 @@
  * Playwright's Chromium (`npx playwright install chromium` once on a new machine).
  * Screenshots are written to docs/screenshots/.
  */
-import { mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { readFileSync } from "node:fs";
 import { chromium, type Page } from "playwright";
 import { sql } from "drizzle-orm";
@@ -28,6 +30,7 @@ await db.execute(sql`drop schema if exists drizzle cascade`);
 await db.execute(sql`drop schema public cascade`);
 await db.execute(sql`create schema public`);
 await runMigrations(db);
+process.env.FILES_DIR = mkdtempSync(path.join(os.tmpdir(), "edge-e2e-files-"));
 await demoSeed(db);
 const app = await buildApp(db, { sessionTtlHours: 1, cookieSecure: false, serveWeb: true, loginRateLimit: 1000 });
 await app.listen({ port: PORT, host: "127.0.0.1" });
@@ -296,6 +299,53 @@ try {
     await qs.page.getByRole("button", { name: "Confirm contract BOQ" }).click();
     await qs.page.getByText("Confirmed", { exact: true }).waitFor();
     await qs.close();
+  });
+
+  await step("site confirms a new drawing on a phone and raises a query with a photo; the document controller answers it", async () => {
+    const se = await session("engineer.marina@demo.edge.test", { width: 390, height: 844 });
+    await se.page.getByText(/Waiting on you/).waitFor();
+    await se.page.screenshot({ path: `${SHOTS}/19-my-day-phone.png`, fullPage: true });
+    await se.page.locator("main").getByRole("link", { name: "Current drawings" }).click();
+    await selectProject(se.page);
+    await se.page.getByRole("button", { name: /I received it/ }).first().click();
+    await se.page.getByText("you confirmed").first().waitFor();
+    await se.page.screenshot({ path: `${SHOTS}/20-current-drawings-phone.png`, fullPage: true });
+    await se.page.goto(`${BASE}/queries/new`);
+    await field(se.page, "Who should answer").selectOption({ label: "Demo Document Controller (Document Controller)" });
+    await field(se.page, "Subject").fill("E2E: ceiling height at corridor L6");
+    await field(se.page, "Question").fill("2600 or 2700 clear?");
+    await se.page.locator('input[aria-label="Photos / files"]').setInputFiles({ name: "corridor.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70]) });
+    await se.page.locator('img[alt="corridor.jpg"]').waitFor({ state: "attached" });
+    await se.page.getByRole("button", { name: "Send query" }).click();
+    await se.page.getByText("Waiting for answer").first().waitFor();
+    const queryUrl = se.page.url();
+    await se.close();
+
+    const dc = await session("dc@demo.edge.test");
+    await dc.page.goto(queryUrl);
+    await dc.page.getByLabel("Answer", { exact: true }).fill("2600 clear in corridors.");
+    await dc.page.getByRole("button", { name: "Send answer" }).click();
+    await dc.page.getByText("Answer from").waitFor();
+    await dc.page.screenshot({ path: `${SHOTS}/21-site-query.png`, fullPage: true });
+    await dc.close();
+  });
+
+  await step("the PM issues minutes with an action and sees who holds what on the coordination board", async () => {
+    const { page, close } = await session("pm.marina@demo.edge.test");
+    await page.goto(`${BASE}/meetings/new`);
+    await field(page, "Title").fill("E2E coordination #12");
+    await field(page, "Minutes (points discussed and decided)").fill("1. Corridor ceilings at 2600.");
+    await field(page, "Action 1").fill("Update the RCP for level 6");
+    await page.getByLabel("Owner of action 1").selectOption({ label: "Demo Site Engineer Marina (Site Engineer)" });
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await page.getByRole("button", { name: "Issue minutes" }).click();
+    await page.getByText(/\(locked\)/).waitFor();
+    await page.getByRole("link", { name: "Coordination board" }).click();
+    await selectProject(page);
+    await page.getByText("Late and holding up site work").waitFor();
+    await page.getByText("Update the RCP for level 6").waitFor();
+    await page.screenshot({ path: `${SHOTS}/22-coordination-board.png`, fullPage: true });
+    await close();
   });
 
   await step("home dashboard on a phone", async () => {

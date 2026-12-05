@@ -5,9 +5,11 @@ import { MemoryRouter } from "react-router-dom";
 import { App } from "../web/src/App";
 import "../web/src/styles.css";
 import "./preview.css";
-import { DEMO_PASSWORD, handle, seed, signInAs, signedIn } from "./mockServer";
+import { DEMO_PASSWORD, fileBlobUrl, handle, seed, signInAs, signedIn } from "./mockServer";
 
 seed();
+// Stored files live in this page's memory; the screens open them through this hook.
+(window as unknown as { __edgeFileUrl?: (id: string) => string | null }).__edgeFileUrl = fileBlobUrl;
 
 // Route every /api call to the stand-in. Everything else (none expected) goes to the network.
 const realFetch = window.fetch.bind(window);
@@ -16,7 +18,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const path = url.startsWith("http") ? new URL(url).pathname + new URL(url).search : url;
   if (!path.startsWith("/api/")) return realFetch(input, init);
   await Promise.resolve();
-  const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+  const body = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body instanceof Blob ? init.body : undefined;
   const res = handle((init?.method ?? "GET").toUpperCase(), path, body);
   if (/^\/api\/auth\/(login|logout)/.test(path)) setTimeout(() => window.dispatchEvent(new Event("preview:auth")));
   return new Response(JSON.stringify(res.body), { status: res.status, headers: { "content-type": "application/json" } });
@@ -50,7 +52,8 @@ const PEOPLE: [string, string, string][] = [
   ["engineer.marina@demo.edge.test", "Site engineer", "progress, measured quantities, daily report, deliveries"],
   ["planner@demo.edge.test", "Planning engineer", "imports the P6 baseline, keeps progress up to date"],
   ["qs@demo.edge.test", "Quantity surveyor", "contract, BOQ, budget"],
-  ["dc@demo.edge.test", "Document controller", "submittals, samples, mock-ups"],
+  ["dc@demo.edge.test", "Document controller", "drawings sent with receipts, submittals, answers queries"],
+  ["foreman.marina@demo.edge.test", "Foreman", "current drawings on the phone, site queries"],
   ["procurement@demo.edge.test", "Procurement", "orders what is missing"],
   ["stores@demo.edge.test", "Storekeeper", "reserves, issues, transfers"],
   ["ops@demo.edge.test", "Operations manager", "second approval on bigger orders"],

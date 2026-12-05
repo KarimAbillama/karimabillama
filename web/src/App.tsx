@@ -16,7 +16,11 @@ import { SubmittalDetail, SubmittalForm, SubmittalList } from "./pages/Submittal
 import { SiteReportDetail, SiteReportForm, SiteReportList } from "./pages/SiteReports";
 import { RfiDetail, RfiForm, RfiList } from "./pages/Rfis";
 import { DrawingDetail, DrawingForm, DrawingList } from "./pages/Drawings";
-import { ChangePassword } from "./pages/Account";
+import { AccountPage, ChangePassword, TwoFactorSetup } from "./pages/Account";
+import { CoordinationBoard } from "./pages/Coordination";
+import { QueryDetail, QueryForm, QueryList } from "./pages/Queries";
+import { ActionDetail, ActionList, ActionNew, MeetingDetail, MeetingForm, MeetingList } from "./pages/Meetings";
+import { CurrentDrawings } from "./pages/Drawings";
 import { ContractPage } from "./pages/Contract";
 import { BoqPage } from "./pages/Boq";
 import { ProgrammePage } from "./pages/Programme";
@@ -41,7 +45,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!me || me.mustChangePassword) return;
+    if (!me || me.mustChangePassword || me.twoFactorSetupRequired) return;
     get<Reference>("/api/reference").then((r) => {
       setRef(r);
       // drop a remembered project the user can no longer see
@@ -65,6 +69,15 @@ export function App() {
       </div>
     );
   }
+  if (me.twoFactorSetupRequired) {
+    return (
+      <div className="forced"><div className="page">
+        <h1>Two-step sign-in</h1>
+        <TwoFactorSetup forced onDone={() => get<Me>("/api/auth/me").then(setMe)} />
+        <button className="linklike" onClick={async () => { await post("/api/auth/logout"); setMe(null); }}>Sign out</button>
+      </div></div>
+    );
+  }
   if (!ref) return <Loading what="Loading reference data" />;
 
   const ctx = { me, ref, projectId, setProjectId, can: (p: string) => me.permissions.includes(p) };
@@ -86,6 +99,18 @@ export function App() {
           <Route path="/drawings" element={<DrawingList />} />
           <Route path="/drawings/new" element={<DrawingForm />} />
           <Route path="/drawings/:id" element={<DrawingDetail />} />
+          <Route path="/coordination" element={<CoordinationBoard />} />
+          <Route path="/queries" element={<QueryList />} />
+          <Route path="/queries/new" element={<QueryForm />} />
+          <Route path="/queries/:id" element={<QueryDetail />} />
+          <Route path="/meetings" element={<MeetingList />} />
+          <Route path="/meetings/new" element={<MeetingForm />} />
+          <Route path="/meetings/:id" element={<MeetingDetail />} />
+          <Route path="/meetings/:id/edit" element={<MeetingForm />} />
+          <Route path="/actions" element={<ActionList />} />
+          <Route path="/actions/new" element={<ActionNew />} />
+          <Route path="/actions/:id" element={<ActionDetail />} />
+          <Route path="/drawings/current" element={<CurrentDrawings />} />
           <Route path="/programme" element={<ProgrammePage />} />
           <Route path="/boq" element={<BoqPage />} />
           <Route path="/contract" element={<ContractPage />} />
@@ -111,7 +136,7 @@ export function App() {
           <Route path="/approvals" element={<ApprovalsInbox />} />
           <Route path="/admin/users" element={<AdminUsers />} />
           <Route path="/admin/audit" element={<AuditLog />} />
-          <Route path="/account" element={<ChangePassword />} />
+          <Route path="/account" element={<AccountPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Shell>
@@ -129,11 +154,16 @@ function Shell({ children, onLogout }: { children: React.ReactNode; onLogout: ()
     ["/", overviewFirst ? "All projects" : "My day", true],
     [overviewFirst ? "/today" : "/overview", overviewFirst ? "My day" : "All projects", overviewFirst || can("report.view")],
     ["/approvals", "Approvals", can("mr.approve") || can("po.approve")],
+    ["/coordination", "Coordination board", can("project.view"), "Coordination"],
+    ["/queries", "Site queries", can("project.view")],
+    ["/drawings/current", "Current drawings", can("project.view")],
+    ["/meetings", "Meetings", can("project.view")],
+    ["/actions", "Actions", can("project.view")],
     ["/programme", "Programme & progress", can("project.view"), "Project control"],
     ["/site-reports", "Daily site reports", can("project.view")],
     ["/rfis", "RFIs", can("rfi.view")],
     ["/submittals", "Submittals & mock-ups", can("submittal.view")],
-    ["/drawings", "Drawings", can("project.view")],
+    ["/drawings", "Drawing register", can("project.view")],
     ["/contract", "Contract", can("contract.view"), "Commercial"],
     ["/boq", "BOQ & measurement", can("project.view") && (can("contract.view") || can("site.progress"))],
     ["/material-requests", "Material requests", can("mr.view"), "Materials"],
@@ -177,22 +207,37 @@ function Shell({ children, onLogout }: { children: React.ReactNode; onLogout: ()
 function Login({ onLogin }: { onLogin: (m: Me) => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const [code, setCode] = useState("");
   const [err, setErr] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    setBusy(true);
-    try { onLogin(await post<Me>("/api/auth/login", { email, password })); } catch (x) { setErr(x as ApiError); } finally { setBusy(false); }
+    setBusy(true); setErr(null);
+    try {
+      if (challenge) { onLogin(await post<Me>("/api/auth/login/verify", { challenge, code })); return; }
+      const r = await post<Me & { twoFactorRequired?: boolean; challenge?: string }>("/api/auth/login", { email, password });
+      if (r.twoFactorRequired && r.challenge) { setChallenge(r.challenge); setPassword(""); } else onLogin(r);
+    } catch (x) {
+      setErr(x as ApiError);
+      if ((x as ApiError).code === "CHALLENGE_EXPIRED") { setChallenge(null); setCode(""); }
+    } finally { setBusy(false); }
   };
   return (
     <div className="login">
       <form onSubmit={submit} className="card">
         <div className="brand big">EDGE <span>SCM</span></div>
-        <p className="muted">Construction operations — sign in</p>
-        <label className="field"><span>Email</span><input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
-        <label className="field"><span>Password</span><input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
+        {!challenge ? (<>
+          <p className="muted">Construction operations — sign in</p>
+          <label className="field"><span>Email</span><input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
+          <label className="field"><span>Password</span><input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
+        </>) : (<>
+          <p className="muted">Enter the 6-digit code from the authenticator app on your phone (or one of your recovery codes).</p>
+          <label className="field"><span>Code</span><input autoFocus inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.trim())} required /></label>
+        </>)}
         <ErrorBox error={err} />
-        <button className="btn primary" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+        <button className="btn primary" disabled={busy}>{busy ? "Signing in…" : challenge ? "Confirm" : "Sign in"}</button>
+        {challenge && <button type="button" className="linklike" onClick={() => { setChallenge(null); setCode(""); }}>Use a different account</button>}
       </form>
     </div>
   );

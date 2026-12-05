@@ -47,7 +47,7 @@ if (-not (Test-Path $Node)) { Fail "node\node.exe is missing. Unzip the whole pa
 $PgBin = FindPgBin
 if (-not $PgBin) { Fail "PostgreSQL was not found. Install PostgreSQL 16 for Windows (postgresql.org/download/windows), then run this again." }
 Say "PostgreSQL found: $PgBin"
-New-Item -ItemType Directory -Force -Path $Config, (Join-Path $Root "logs"), (Join-Path $Root "backups") | Out-Null
+New-Item -ItemType Directory -Force -Path $Config, (Join-Path $Root "logs"), (Join-Path $Root "backups"), (Join-Path $Root "data\files") | Out-Null
 
 if (-not (Test-Path $EnvFile)) {
   Say "`nFirst install: setting up the database."
@@ -97,7 +97,19 @@ if (-not (Test-Path $EnvFile)) {
     "BACKUP_DIR=$(Join-Path $Root 'backups')",
     "BACKUP_KEEP_DAYS=30",
     "# Optional second copy of every backup, e.g. a NAS share: BACKUP_COPY_TO=\\nas\EDGE-Backups",
-    "BACKUP_COPY_TO="
+    "BACKUP_COPY_TO=",
+    "# Version 2: drawings and photos are stored here (included in the nightly backup).",
+    "FILES_DIR=$(Join-Path $Root 'data\files')",
+    "# The address people use, for links in emails and WhatsApp messages, e.g. https://edge.yourcompany.ae",
+    "PUBLIC_URL=https://$($env:COMPUTERNAME)",
+    "# Two-step sign-in for everyone: set to true before opening the system to the internet.",
+    "REQUIRE_2FA=false",
+    "# Email alerts through your mail server (Microsoft 365: smtp.office365.com, port 587).",
+    "SMTP_HOST=",
+    "SMTP_PORT=587",
+    "SMTP_USER=",
+    "SMTP_PASS=",
+    "SMTP_FROM="
   ) | Set-Content -Path $EnvFile -Encoding ASCII
   icacls $Config /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" | Out-Null
   Say "Settings saved to $EnvFile"

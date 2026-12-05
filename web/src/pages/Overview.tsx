@@ -13,6 +13,7 @@ interface ProjectRow {
   site: { lastReportDate: string | null; missingWorkdays: number; headcount: number; delayDays: number; delayCauses: string[]; rag: Rag };
   safety: { incidents: number; rag: Rag };
   supply: { lateDeliveries: number; worstLateDays: number; uncoveredSoon: number; rag: Rag };
+  coordination: { open: number; late: number; worstDaysLate: number; rag: Rag };
   money: { contractValue: string | null; committed: string | null; issuedCost: string | null; workDone: string | null; workDonePct: string | null; boqStatus: string | null; notTracked: string[] } | null;
   attention: string[];
 }
@@ -62,6 +63,9 @@ export function Overview() {
             </div>
 
             <div className="chips">
+              <Chip rag={r.coordination.rag} label="Coordination" to={`/coordination?project=${r.project.id}`}>
+                {r.coordination.open === 0 ? "Nothing open" : <>{r.coordination.open} open{r.coordination.late ? ` · ${r.coordination.late} late (worst ${r.coordination.worstDaysLate}d)` : " · none late"}</>}
+              </Chip>
               <Chip rag={r.programme?.rag ?? "none"} label="Programme" to={`/programme?project=${r.project.id}`}>
                 {r.programme ? <>{pct(r.programme.actualPct)} done vs {pct(r.programme.plannedPct)} planned
                   {r.programme.daysAheadBehind !== null && r.programme.daysAheadBehind < 0 ? ` · ${-r.programme.daysAheadBehind} days behind` : ""}
@@ -103,6 +107,7 @@ export function Overview() {
             </div>
 
             <div className="actions">
+              <Link className="btn secondary small" to={`/coordination?project=${r.project.id}`}>Coordination</Link>
               <Link className="btn secondary small" to={`/programme?project=${r.project.id}`}>Programme</Link>
               <Link className="btn secondary small" to={`/site-reports?project=${r.project.id}`}>Site reports</Link>
               {can("rfi.view") && <Link className="btn secondary small" to={`/rfis?project=${r.project.id}`}>RFIs</Link>}

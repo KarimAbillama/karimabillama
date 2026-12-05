@@ -43,6 +43,13 @@
       "when": 1795457089359,
       "tag": "0005_contract_programme",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796460170583,
+      "tag": "0006_coordination",
+      "breakpoints": true
     }
   ]
 }

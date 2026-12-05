@@ -14,6 +14,7 @@ export interface Actor {
   allProjects: boolean;
   projectIds: string[];
   mustChangePassword: boolean;
+  totpEnabled: boolean;
   ip?: string;
 }
 
@@ -38,6 +39,7 @@ export async function loadActor(db: DbOrTx, userId: string): Promise<Actor | nul
     allProjects: rs.some((r) => r.allProjects),
     projectIds: memberships.map((m) => m.projectId),
     mustChangePassword: u.mustChangePassword,
+    totpEnabled: !!u.totpEnabledAt,
   };
 }
 

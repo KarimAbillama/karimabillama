@@ -25,6 +25,7 @@ import { submittalState } from "./submittals.js";
 import { rfiState } from "./rfis.js";
 import { programmeSnapshot } from "./programme.js";
 import { contractSnapshot } from "./contracts.js";
+import { coordinationRag, openItems } from "./coordination.js";
 
 /** PROPOSED thresholds (A-33). */
 export const RAG = {
@@ -85,6 +86,7 @@ export async function overview(db: DbOrTx, actor: Actor) {
   const showSubmittals = can(actor, "submittal.view");
   const showContract = can(actor, "contract.view");
   const programmes = await programmeSnapshot(db, ids);
+  const coordItems = none ? [] : await openItems(db, actor);
   const contractsByProject = showContract ? await contractSnapshot(db, ids) : new Map();
 
   // Latest progress per project.
@@ -220,9 +222,15 @@ export async function overview(db: DbOrTx, actor: Actor) {
     if (cs?.expired) attention.push(`${cs.expired} guarantee/insurance expired`);
     if (cs?.expiring) attention.push(`${cs.expiring} guarantee/insurance expiring within 30 days`);
 
+    // Coordination: everything open on the project and who holds it (version 2).
+    const mineItems = coordItems.filter((i) => i.projectId === p.id);
+    const coordination = coordinationRag(mineItems);
+    if (coordination.late) attention.push(`${coordination.late} coordination item(s) late (worst ${coordination.worstDaysLate} days): queries, actions, drawing receipts`);
+
     rows.push({
       project: { id: p.id, code: p.code, name: p.name, status: p.status, clientName, startDate: p.startDate, plannedEndDate: p.plannedEndDate },
-      overall: worst(programmeRag, approvalsRag, rfiRag, siteRag, safetyRag, supplyRag),
+      overall: worst(programmeRag, approvalsRag, rfiRag, siteRag, safetyRag, supplyRag, coordination.rag),
+      coordination,
       programme, approvals, rfis: rfiSummary,
       site: { lastReportDate: lastDate, missingWorkdays: missing, headcount, delayDays: delays.length, delayCauses: causes, rag: siteRag },
       safety: { incidents, rag: safetyRag },

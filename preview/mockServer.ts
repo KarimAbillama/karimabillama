@@ -14,6 +14,7 @@ import { parseProgrammeCsv, parseProgressCsv, parseXer, type ImportedActivity, t
 import {
   activityStatus, actualProjectPct, latestProgress, plannedProjectPct, programmeDates, progressProblem, sCurve, scheduleVarianceDays, type ProgressPoint,
 } from "../server/lib/programme";
+import { DEMO_DISTRIBUTIONS, DEMO_MEETINGS, DEMO_QUERIES, demoPdf, drawingPdfLines } from "../server/db/demoCoordinationData";
 import { DEMO_CONTRACTS, DEMO_PROGRAMMES, baselineCsv, progressSnapshots, toCsv as demoCsv } from "../server/db/demoContractData";
 
 // ───────────── helpers ─────────────
@@ -64,7 +65,7 @@ interface Transfer { id: string; number: string; fromId: string; toId: string; s
 interface Issue { id: string; number: string; idem: string }
 interface Project { id: string; code: string; name: string; status: string; contractValue: Num; clientName: string; startDate: string; plannedEndDate: string; consultantId: string | null; reviewDays: number; rfiDays?: number }
 interface Drawing { id: string; projectId: string; number: string; title: string; discipline: string; createdBy: string }
-interface DRev { id: string; drawingId: string; revision: string; issueDate: string; purpose: string; transmittalRef: string | null; fileRef: string | null; distribution: string | null; notes: string | null; recordedBy: string; recordedAt: string; seq: number }
+interface DRev { id: string; drawingId: string; revision: string; issueDate: string; purpose: string; transmittalRef: string | null; fileRef: string | null; fileId?: string | null; distribution: string | null; notes: string | null; recordedBy: string; recordedAt: string; seq: number }
 interface Rfi { id: string; number: string; projectId: string; discipline: string; subject: string; question: string; location: string | null; drawingRevisionId: string | null; boqRef: string | null; blockedActivity: string | null; originatorId: string; originatorCompanyId: string | null; assigneeId: string | null; recipientCompanyId: string | null; priority: string; costImpact: string; timeImpact: string; status: string; round: number; issueDate: string | null; responseDueDate: string | null; transmittalRef: string | null; closedDate: string | null; closureNote: string | null; version: number; createdAt: string }
 interface Partner { id: string; name: string; isSubcontractor: boolean; isConsultant: boolean }
 interface SubCode { id: string; projectId: string; code: string; label: string; outcome: string; sortOrder: number }
@@ -656,7 +657,8 @@ function dashboard(a: Actor) {
   actions.sort((x, y) => Number(y.overdue) - Number(x.overdue) || (x.due ?? "9999").localeCompare(y.due ?? "9999"));
   return { today: t, actions, projects: db.projects.filter((p) => inScope(a, p.id)).map(({ id, code, name, status }) => ({ id, code, name, status })) };
 }
-const me = (a: Actor) => ({ userId: a.user.id, email: a.user.email, fullName: a.user.fullName, roles: a.user.roles, permissions: [...a.perms].sort(), allProjects: a.all });
+const me = (a: Actor) => ({ userId: a.user.id, email: a.user.email, fullName: a.user.fullName, roles: a.user.roles, permissions: [...a.perms].sort(), allProjects: a.all,
+  twoFactorEnabled: false, twoFactorSetupRequired: false, emailAlerts: "instant", phone: null });
 
 // ───────────── project control: submittals, site reports, progress, overview ─────────────
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
@@ -871,8 +873,10 @@ function overview(a: Actor) {
       workDonePct: cs?.boqStatus === "confirmed" ? cs.workDonePct : null, boqStatus: cs?.boqStatus ?? null, notTracked: ["certified", "paid", "variations", "retention"] } : null;
     if (cs?.expired) attention.push(`${cs.expired} guarantee/insurance expired`);
     if (cs?.expiring) attention.push(`${cs.expiring} guarantee/insurance expiring within 30 days`);
+    const coordination = coordinationRagM(openItemsM(a, p.id));
+    if (coordination.late) attention.push(`${coordination.late} coordination item(s) late (worst ${coordination.worstDaysLate} days): queries, actions, drawing receipts`);
     return { project: { id: p.id, code: p.code, name: p.name, status: p.status, clientName: p.clientName, startDate: p.startDate, plannedEndDate: p.plannedEndDate },
-      overall: worstRag(progRag, apprRag, rfiRag, siteRag, safetyRag, supplyRag), programme, approvals, rfis,
+      overall: worstRag(progRag, apprRag, rfiRag, siteRag, safetyRag, supplyRag, coordination.rag), programme, approvals, rfis, coordination,
       site: { lastReportDate: lastDate, missingWorkdays: missing, headcount, delayDays: delays.length, delayCauses: causes, rag: siteRag },
       safety: { incidents, rag: safetyRag }, supply: { lateDeliveries: latePos.length, worstLateDays: worstLate, uncoveredSoon, rag: supplyRag }, money, attention };
   });
@@ -892,14 +896,14 @@ function revStates(drawingId: string) {
   const cc = sorted.find((r) => r.purpose === "for_construction");
   return sorted.map((r, i) => ({ ...r, state: r.id === cc?.id ? "current_construction" : i === 0 ? "latest" : "superseded" }));
 }
-type RevIn = { revision: string; issueDate: string; purpose: string; transmittalRef?: string | null; fileRef?: string | null; distribution?: string | null; notes?: string | null };
+type RevIn = { revision: string; issueDate: string; purpose: string; transmittalRef?: string | null; fileRef?: string | null; fileId?: string | null; distribution?: string | null; notes?: string | null };
 function addRev(a: Actor, drawingId: string, r: RevIn) {
   need(a, "drawing.manage");
   const d = byId(db.drawings, drawingId, "Drawing"); needProject(a, d.projectId, "Drawing");
   if (!r.revision?.trim()) throw rule("REVISION_REQUIRED", "Enter the revision (e.g. C03).");
   if (r.issueDate > today()) throw rule("FUTURE_DATE", "The issue date cannot be in the future.");
   if (db.dRevs.some((x) => x.drawingId === drawingId && x.revision === r.revision.trim())) throw rule("REVISION_EXISTS", `Revision ${r.revision} of ${d.number} is already recorded.`);
-  const rev: DRev = { id: newId("drev"), drawingId, revision: r.revision.trim(), issueDate: r.issueDate, purpose: r.purpose, transmittalRef: r.transmittalRef || null, fileRef: r.fileRef || null,
+  const rev: DRev = { id: newId("drev"), drawingId, revision: r.revision.trim(), issueDate: r.issueDate, purpose: r.purpose, transmittalRef: r.transmittalRef || null, fileRef: r.fileRef || null, fileId: r.fileId || null,
     distribution: r.distribution || null, notes: r.notes || null, recordedBy: a.user.id, recordedAt: nowIso(), seq: ++revSeq };
   db.dRevs.push(rev);
   audit(a, "drawing.revised", "drawing", drawingId, d.projectId, { number: d.number, revision: rev.revision });
@@ -1265,7 +1269,7 @@ route("POST", "/api/drawings", (a, _p, _q, b) => createDrawing(a, b));
 route("GET", "/api/drawings/:id", (a, p) => {
   need(a, "project.view");
   const d = byId(db.drawings, p.id, "Drawing"); needProject(a, d.projectId, "Drawing");
-  const st = revStates(d.id).map((r) => ({ ...r, recordedByName: userName(r.recordedBy) }));
+  const st = revStates(d.id).map((r) => ({ ...r, fileId: r.fileId ?? null, recordedByName: userName(r.recordedBy), distributions: distOut(r.id) }));
   return { ...d, projectCode: project(d.projectId).code, projectName: project(d.projectId).name, revisions: st,
     rfis: db.rfis.filter((r) => st.some((x) => x.id === r.drawingRevisionId)).map((r) => ({ id: r.id, number: r.number, subject: r.subject, status: r.status, drawingRevisionId: r.drawingRevisionId, revision: st.find((x) => x.id === r.drawingRevisionId)?.revision ?? null })) };
 });
@@ -1591,6 +1595,302 @@ function contractSnapM(projectId: string) {
   return { contractValue: c.contractValue, boqStatus: c.boqStatus, workDone: s.workDone, workDonePct: s.workDonePct, expiring: st.filter((x) => x === "expiring").length, expired: st.filter((x) => x === "expired").length };
 }
 
+// ───────────── version 2: coordination (stand-in for server/services/coordination.ts) ─────────────
+interface MFile { id: string; projectId: string; name: string; mime: string; sizeBytes: number; url: string; uploadedAt: string }
+interface MDist { id: string; revisionId: string; userId: string | null; companyId: string | null; contactName: string | null; dueDate: string; sentAt: string; ackAt: string | null; ackBy: string | null; ackNote: string | null }
+interface MQuery { id: string; number: string; projectId: string; discipline: string; subject: string; question: string; location: string | null; blockedActivity: string | null; priority: "normal" | "urgent";
+  assigneeUserId: string | null; assigneeCompanyId: string | null; dueDate: string; status: string; answer: string | null; answeredBy: string | null; answeredAt: string | null; rfiId: string | null; raisedBy: string; createdAt: string; version: number }
+interface MMeeting { id: string; number: string; projectId: string; type: string; title: string; meetingDate: string; location: string | null; attendees: string | null; minutes: string; nextMeetingDate: string | null; status: string; issuedAt: string | null; createdBy: string; version: number }
+interface MAction { id: string; number: string; projectId: string; meetingId: string | null; title: string; details: string | null; ownerUserId: string | null; ownerCompanyId: string | null; dueDate: string; priority: "normal" | "urgent";
+  status: string; closeNote: string | null; closedAt: string | null; closedBy: string | null; createdBy: string; version: number }
+const v2 = { files: [] as MFile[], links: [] as { fileId: string; type: string; entityId: string }[], dist: [] as MDist[], queries: [] as MQuery[],
+  qEvents: [] as { id: number; queryId: string; fromStatus: string | null; toStatus: string; note: string | null; userId: string; at: string }[], meetings: [] as MMeeting[], actions: [] as MAction[] };
+const EXT_MIME: Record<string, string> = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", heic: "image/heic", dwg: "application/acad", dxf: "application/dxf",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
+export const fileBlobUrl = (id: string) => v2.files.find((f) => f.id === id)?.url ?? null;
+const addWorkdays = (from: string, n: number) => { let d = from; while (!WORKDAYS.includes(weekday(d))) d = addDays(d, 1); for (let i = 0; i < n;) { d = addDays(d, 1); if (WORKDAYS.includes(weekday(d))) i++; } return d; };
+const companyName = (id: string | null) => db.partners.find((c) => c.id === id)?.name ?? null;
+const peopleOf = (projectId: string) => db.users.filter((u) => u.projects.includes(projectId) || ROLE_TEMPLATES.some((r) => r.allProjects && u.roles.includes(r.key)))
+  .map((u) => ({ id: u.id, fullName: u.fullName, jobTitle: u.jobTitle, phone: null as string | null })).sort((x, y) => x.fullName.localeCompare(y.fullName));
+function checkOwnerM(projectId: string, userId: string | null | undefined, companyId: string | null | undefined, what: string) {
+  if (!!userId === !!companyId) throw rule("OWNER_REQUIRED", `Choose one ${what}: a person or a company.`);
+  if (userId && !peopleOf(projectId).some((p) => p.id === userId)) throw rule("OWNER_NOT_ON_PROJECT", "The chosen person is not on this project.");
+}
+const manages = (a: Actor) => can(a, "coordination.manage");
+const filesOfM = (type: string, id: string) => v2.links.filter((l) => l.type === type && l.entityId === id).map((l) => v2.files.find((f) => f.id === l.fileId)!).map(({ url: _u, ...f }) => f);
+const attachM = (projectId: string, ids: string[] | undefined, type: string, entityId: string) => {
+  for (const id of ids ?? []) { const f = v2.files.find((x) => x.id === id); if (!f || f.projectId !== projectId) throw rule("FILE_NOT_ON_PROJECT", "A file does not belong to this project."); v2.links.push({ fileId: id, type, entityId }); }
+};
+export function storeFileM(projectId: string, name: string, blob: Blob, by: string) {
+  const ext = (name.split(".").pop() ?? "").toLowerCase();
+  const mime = EXT_MIME[ext];
+  if (!mime) throw rule("FILE_REJECTED", `Files of type .${ext} are not accepted.`);
+  const f: MFile = { id: newId("file"), projectId, name, mime, sizeBytes: blob.size, url: URL.createObjectURL(new Blob([blob], { type: mime })), uploadedAt: nowIso() };
+  v2.files.push(f); void by;
+  return f;
+}
+route("POST", "/api/projects/:projectId/files", (a, p, q, b) => {
+  need(a, "project.view"); needProject(a, p.projectId, "Project");
+  if (!(b instanceof Blob)) throw rule("FILE_REQUIRED", "Send the file.");
+  const f = storeFileM(p.projectId, q.get("name") ?? "file", b, a.user.id);
+  return { id: f.id, name: f.name, mime: f.mime, sizeBytes: f.sizeBytes };
+});
+route("GET", "/api/projects/:projectId/people", (a, p) => { need(a, "project.view"); needProject(a, p.projectId, "Project"); return peopleOf(p.projectId); });
+
+// drawings: distribution and receipts
+function distributeM(a: Actor, revisionId: string, b: { userIds?: string[]; companies?: { companyId: string; contactName?: string | null }[]; dueDate?: string | null }) {
+  need(a, "drawing.manage");
+  const r = byId(db.dRevs, revisionId, "Drawing revision"), d = db.drawings.find((x) => x.id === r.drawingId)!;
+  needProject(a, d.projectId, "Drawing revision");
+  const users = [...new Set(b.userIds ?? [])], comps = b.companies ?? [];
+  if (!users.length && !comps.length) throw rule("NO_RECIPIENTS", "Choose at least one person or company to send the drawing to.");
+  for (const u of users) if (!peopleOf(d.projectId).some((p) => p.id === u)) throw rule("OWNER_NOT_ON_PROJECT", "A chosen person is not on this project.");
+  const due = b.dueDate ?? addWorkdays(today(), 2);
+  let sent = 0;
+  for (const u of users) if (!v2.dist.some((x) => x.revisionId === revisionId && x.userId === u)) { v2.dist.push({ id: newId("dist"), revisionId, userId: u, companyId: null, contactName: null, dueDate: due, sentAt: nowIso(), ackAt: null, ackBy: null, ackNote: null }); sent++; }
+  for (const c of comps) if (!v2.dist.some((x) => x.revisionId === revisionId && x.companyId === c.companyId)) { v2.dist.push({ id: newId("dist"), revisionId, userId: null, companyId: c.companyId, contactName: c.contactName ?? null, dueDate: due, sentAt: nowIso(), ackAt: null, ackBy: null, ackNote: null }); sent++; }
+  audit(a, "drawing.distributed", "drawing", d.id, d.projectId, { revision: r.revision, sent });
+  return { sent, alreadySent: users.length + comps.length - sent };
+}
+function ackM(a: Actor, id: string, note: string | null) {
+  const x = byId(v2.dist, id, "Drawing distribution"), r = db.dRevs.find((y) => y.id === x.revisionId)!, d = db.drawings.find((y) => y.id === r.drawingId)!;
+  needProject(a, d.projectId, "Drawing distribution");
+  if (x.ackAt) throw rule("ALREADY_CONFIRMED", "Receipt was already confirmed.");
+  if (x.userId) { if (x.userId !== a.user.id) throw forbidden(); }
+  else { if (!manages(a) && !can(a, "drawing.manage")) throw forbidden(); if (!note?.trim()) throw rule("NOTE_REQUIRED", "Say how the company confirmed receipt."); }
+  Object.assign(x, { ackAt: nowIso(), ackBy: a.user.id, ackNote: note?.trim() || null });
+  audit(a, "drawing.receipt_confirmed", "drawing", d.id, d.projectId, null);
+  return { ok: true };
+}
+const distOut = (revisionId: string) => v2.dist.filter((x) => x.revisionId === revisionId).map((x) => ({ id: x.id, revisionId, recipientUserId: x.userId, recipientCompanyId: x.companyId, recipientName: x.contactName,
+  userName: userName(x.userId), companyName: companyName(x.companyId), dueDate: x.dueDate, sentAt: x.sentAt, acknowledgedAt: x.ackAt, acknowledgedByName: userName(x.ackBy), ackNote: x.ackNote }));
+route("POST", "/api/drawing-revisions/:id/distribute", (a, p, _q, b) => distributeM(a, p.id, b));
+route("POST", "/api/drawing-distributions/:id/acknowledge", (a, p, _q, b) => ackM(a, p.id, b?.note ?? null));
+route("GET", "/api/projects/:projectId/current-drawings", (a, p) => {
+  need(a, "project.view"); needProject(a, p.projectId, "Project");
+  return db.drawings.filter((d) => d.projectId === p.projectId).sort((x, y) => x.discipline.localeCompare(y.discipline) || x.number.localeCompare(y.number)).flatMap((d) => {
+    const fc = revStates(d.id).filter((r) => r.purpose === "for_construction");
+    const cur = fc[0]; if (!cur) return [];
+    const dist = v2.dist.filter((x) => x.revisionId === cur.id), mine = dist.find((x) => x.userId === a.user.id);
+    return [{ drawingId: d.id, number: d.number, title: d.title, discipline: d.discipline, revisionId: cur.id, revision: cur.revision, issueDate: cur.issueDate, fileId: cur.fileId ?? null, fileRef: cur.fileRef,
+      supersedes: fc[1]?.revision ?? null, isNew: daysBetween(cur.issueDate, today()) <= 7, myReceipt: mine ? { id: mine.id, dueDate: mine.dueDate, acknowledgedAt: mine.ackAt } : null,
+      receipts: { sent: dist.length, confirmed: dist.filter((x) => x.ackAt).length } }];
+  });
+});
+
+// site queries
+const queryState = (q: MQuery) => ({ waitingOn: q.status === "open" ? "assignee" : q.status === "answered" ? "raiser" : null, daysLate: q.status === "open" ? Math.max(0, daysBetween(q.dueDate, today())) : 0 });
+const queryOut = (q: MQuery) => ({ ...q, projectCode: project(q.projectId).code, raisedByName: userName(q.raisedBy), assigneeName: userName(q.assigneeUserId) ?? companyName(q.assigneeCompanyId),
+  answeredByName: userName(q.answeredBy), rfiNumber: db.rfis.find((r) => r.id === q.rfiId)?.number ?? null, ...queryState(q), late: queryState(q).daysLate > 0 });
+const qEvent = (a: Actor, q: MQuery, from: string | null, to: string, note: string | null = null) => v2.qEvents.push({ id: v2.qEvents.length + 1, queryId: q.id, fromStatus: from, toStatus: to, note, userId: a.user.id, at: nowIso() });
+function moveQ(a: Actor, q: MQuery, to: string, set: Partial<MQuery>, note: string | null = null) { const from = q.status; Object.assign(q, set, { status: to, version: q.version + 1 }); qEvent(a, q, from, to, note); audit(a, `query.${to}`, "site_query", q.id, q.projectId, { number: q.number }); return queryOut(q); }
+function createQueryM(a: Actor, b: { projectId: string; discipline: string; subject: string; question: string; location?: string | null; blockedActivity?: string | null; priority?: "normal" | "urgent"; assigneeUserId?: string | null; assigneeCompanyId?: string | null; dueDate?: string | null; fileIds?: string[] }) {
+  need(a, "query.raise"); needProject(a, b.projectId, "Project");
+  if (!b.subject?.trim() || !b.question?.trim()) throw rule("REQUIRED", "Enter the subject and the question.");
+  checkOwnerM(b.projectId, b.assigneeUserId, b.assigneeCompanyId, "person to answer");
+  const priority = b.priority ?? "normal";
+  const q: MQuery = { id: newId("sq"), number: nextNumber("SQ"), projectId: b.projectId, discipline: b.discipline, subject: b.subject.trim(), question: b.question.trim(), location: b.location || null, blockedActivity: b.blockedActivity || null,
+    priority, assigneeUserId: b.assigneeUserId ?? null, assigneeCompanyId: b.assigneeCompanyId ?? null, dueDate: b.dueDate ?? addWorkdays(today(), priority === "urgent" ? 1 : 3), status: "open", answer: null, answeredBy: null, answeredAt: null,
+    rfiId: null, raisedBy: a.user.id, createdAt: nowIso(), version: 1 };
+  v2.queries.push(q); qEvent(a, q, null, "open"); attachM(q.projectId, b.fileIds, "site_query", q.id);
+  audit(a, "query.raised", "site_query", q.id, q.projectId, { number: q.number });
+  return queryOut(q);
+}
+const loadQ = (a: Actor, id: string) => { const q = byId(v2.queries, id, "Query"); needProject(a, q.projectId, "Query"); return q; };
+function answerQueryM(a: Actor, id: string, b: { answer: string; fileIds?: string[] }) {
+  const q = loadQ(a, id);
+  if (q.assigneeUserId !== a.user.id && !manages(a)) throw forbidden();
+  if (q.status !== "open") throw rule("INVALID_STATE", "Only an open query can be answered.");
+  if (!b.answer?.trim()) throw rule("REQUIRED", "Write the answer.");
+  attachM(q.projectId, b.fileIds, "site_query_answer", q.id);
+  return moveQ(a, q, "answered", { answer: b.answer.trim(), answeredBy: a.user.id, answeredAt: nowIso() });
+}
+function closeQueryM(a: Actor, id: string) { const q = loadQ(a, id); if (q.raisedBy !== a.user.id && !manages(a)) throw forbidden(); if (q.status !== "answered") throw rule("INVALID_STATE", "Only an answered query can be closed."); return moveQ(a, q, "closed", {}); }
+route("GET", "/api/queries", (a, _p, qs) => {
+  need(a, "project.view");
+  const pid = qs.get("projectId"), st = qs.get("status"), mine = qs.get("mine") === "true";
+  return v2.queries.filter((q) => inScope(a, q.projectId) && (!pid || q.projectId === pid) && (st === "active" ? ["open", "answered"].includes(q.status) : !st || q.status === st)
+    && (!mine || q.assigneeUserId === a.user.id || q.raisedBy === a.user.id)).slice().reverse().map(queryOut);
+});
+route("POST", "/api/queries", (a, _p, _q, b) => createQueryM(a, b));
+route("GET", "/api/queries/:id", (a, p) => {
+  const q = loadQ(a, p.id);
+  return { ...queryOut(q), events: v2.qEvents.filter((e) => e.queryId === q.id).map((e) => ({ ...e, byName: userName(e.userId) })), files: filesOfM("site_query", q.id), answerFiles: filesOfM("site_query_answer", q.id),
+    can: { answer: q.status === "open" && (q.assigneeUserId === a.user.id || manages(a)), close: q.status === "answered" && (q.raisedBy === a.user.id || manages(a)), manage: manages(a),
+      escalate: manages(a) && can(a, "rfi.create") && ["open", "answered"].includes(q.status) } };
+});
+route("POST", "/api/queries/:id/answer", (a, p, _q, b) => answerQueryM(a, p.id, b));
+route("POST", "/api/queries/:id/close", (a, p) => closeQueryM(a, p.id));
+route("POST", "/api/queries/:id/return", (a, p, _q, b) => {
+  const q = loadQ(a, p.id);
+  if (q.raisedBy !== a.user.id && !manages(a)) throw forbidden();
+  if (q.status !== "answered") throw rule("INVALID_STATE", "Only an answered query can be sent back.");
+  if (!b?.note?.trim()) throw rule("NOTE_REQUIRED", "Say what is still unclear.");
+  return moveQ(a, q, "open", { dueDate: addWorkdays(today(), q.priority === "urgent" ? 1 : 3), answer: null, answeredBy: null, answeredAt: null }, b.note);
+});
+route("POST", "/api/queries/:id/reassign", (a, p, _q, b) => {
+  const q = loadQ(a, p.id);
+  if (!manages(a)) throw forbidden();
+  if (q.status !== "open") throw rule("INVALID_STATE", "Only an open query can be reassigned.");
+  checkOwnerM(q.projectId, b.userId, b.companyId, "person to answer");
+  return moveQ(a, q, "open", { assigneeUserId: b.userId ?? null, assigneeCompanyId: b.companyId ?? null, dueDate: b.dueDate ?? q.dueDate }, `Reassigned: ${b.note}`);
+});
+route("POST", "/api/queries/:id/escalate", (a, p) => {
+  const q = loadQ(a, p.id);
+  if (!manages(a)) throw forbidden();
+  need(a, "rfi.create");
+  const r = createRfi(a, { projectId: q.projectId, discipline: q.discipline, subject: q.subject, question: `${q.question}\n\n(From site query ${q.number}.)`, location: q.location, blockedActivity: q.blockedActivity,
+    priority: q.priority === "urgent" ? "urgent" : "normal" } as RfiIn) as { id: string };
+  moveQ(a, q, "escalated", { rfiId: r.id }, "Sent to the consultant as an RFI");
+  return { rfiId: r.id };
+});
+route("POST", "/api/queries/:id/cancel", (a, p, _q, b) => { const q = loadQ(a, p.id); if (q.raisedBy !== a.user.id && !manages(a)) throw forbidden(); if (!b?.reason?.trim()) throw rule("NOTE_REQUIRED", "Give a reason."); return moveQ(a, q, "cancelled", {}, b.reason); });
+
+// meetings and actions
+const actionOut = (x: MAction) => ({ ...x, projectCode: project(x.projectId).code, ownerName: userName(x.ownerUserId) ?? companyName(x.ownerCompanyId), createdByName: userName(x.createdBy), closedByName: userName(x.closedBy),
+  meetingNumber: v2.meetings.find((m) => m.id === x.meetingId)?.number ?? null, meetingTitle: v2.meetings.find((m) => m.id === x.meetingId)?.title ?? null,
+  daysLate: x.status === "open" ? Math.max(0, daysBetween(x.dueDate, today())) : 0 });
+function createActionM(a: Actor, b: { projectId: string; meetingId?: string | null; title: string; details?: string | null; ownerUserId?: string | null; ownerCompanyId?: string | null; dueDate: string; priority?: "normal" | "urgent" }) {
+  if (b.meetingId) need(a, "meeting.manage"); else need(a, "action.create");
+  needProject(a, b.projectId, "Project");
+  if (!b.title?.trim()) throw rule("REQUIRED", "Describe the action.");
+  checkOwnerM(b.projectId, b.ownerUserId, b.ownerCompanyId, "owner");
+  const x: MAction = { id: newId("act"), number: nextNumber("ACT"), projectId: b.projectId, meetingId: b.meetingId ?? null, title: b.title.trim(), details: b.details ?? null, ownerUserId: b.ownerUserId ?? null,
+    ownerCompanyId: b.ownerCompanyId ?? null, dueDate: b.dueDate, priority: b.priority ?? "normal", status: "open", closeNote: null, closedAt: null, closedBy: null, createdBy: a.user.id, version: 1 };
+  v2.actions.push(x); audit(a, "action.created", "action", x.id, x.projectId, { number: x.number });
+  return actionOut(x);
+}
+function completeActionM(a: Actor, id: string, b: { note?: string | null; fileIds?: string[] }) {
+  const x = byId(v2.actions, id, "Action"); needProject(a, x.projectId, "Action");
+  if (x.status !== "open") throw rule("INVALID_STATE", "This action is already finished.");
+  const own = x.ownerUserId === a.user.id;
+  if (!own && x.createdBy !== a.user.id && !manages(a)) throw forbidden();
+  if (!own && !b.note?.trim()) throw rule("NOTE_REQUIRED", "Say how it was done (you are not its owner).");
+  attachM(x.projectId, b.fileIds, "action", x.id);
+  Object.assign(x, { status: "done", closeNote: b.note?.trim() || null, closedAt: nowIso(), closedBy: a.user.id, version: x.version + 1 });
+  audit(a, "action.done", "action", x.id, x.projectId, { number: x.number });
+  return actionOut(x);
+}
+route("GET", "/api/actions", (a, _p, qs) => {
+  need(a, "project.view");
+  const pid = qs.get("projectId"), st = qs.get("status"), mine = qs.get("mine") === "true", mid = qs.get("meetingId");
+  return v2.actions.filter((x) => inScope(a, x.projectId) && (!pid || x.projectId === pid) && (!st || x.status === st) && (!mine || x.ownerUserId === a.user.id) && (!mid || x.meetingId === mid))
+    .sort((x, y) => x.dueDate.localeCompare(y.dueDate)).map(actionOut);
+});
+route("POST", "/api/actions", (a, _p, _q, b) => createActionM(a, b));
+route("GET", "/api/actions/:id", (a, p) => {
+  const x = byId(v2.actions, p.id, "Action"); needProject(a, x.projectId, "Action");
+  return { ...actionOut(x), files: filesOfM("action", x.id), can: { complete: x.status === "open" && (x.ownerUserId === a.user.id || x.createdBy === a.user.id || manages(a)), manage: x.status === "open" && (x.createdBy === a.user.id || manages(a)) } };
+});
+route("PUT", "/api/actions/:id", (a, p, _q, b) => {
+  const x = byId(v2.actions, p.id, "Action"); needProject(a, x.projectId, "Action");
+  if (x.createdBy !== a.user.id && !manages(a)) throw forbidden();
+  if (!b.note?.trim()) throw rule("NOTE_REQUIRED", "Say why the date or owner changes.");
+  if (b.ownerUserId !== undefined || b.ownerCompanyId !== undefined) { checkOwnerM(x.projectId, b.ownerUserId, b.ownerCompanyId, "owner"); x.ownerUserId = b.ownerUserId ?? null; x.ownerCompanyId = b.ownerCompanyId ?? null; }
+  if (b.dueDate) x.dueDate = b.dueDate;
+  x.version++; audit(a, "action.changed", "action", x.id, x.projectId, { note: b.note });
+  return actionOut(x);
+});
+route("POST", "/api/actions/:id/complete", (a, p, _q, b) => completeActionM(a, p.id, b ?? {}));
+route("POST", "/api/actions/:id/cancel", (a, p, _q, b) => {
+  const x = byId(v2.actions, p.id, "Action"); needProject(a, x.projectId, "Action");
+  if (x.createdBy !== a.user.id && !manages(a)) throw forbidden();
+  if (!b?.reason?.trim()) throw rule("NOTE_REQUIRED", "Give a reason.");
+  Object.assign(x, { status: "cancelled", closeNote: b.reason, closedAt: nowIso(), closedBy: a.user.id }); return { ok: true };
+});
+function createMeetingM(a: Actor, b: { projectId: string; type: string; title: string; meetingDate: string; location?: string | null; attendees?: string | null; minutes?: string; nextMeetingDate?: string | null; actions?: { title: string; ownerUserId?: string | null; ownerCompanyId?: string | null; dueDate: string; priority?: "normal" | "urgent" }[] }) {
+  need(a, "meeting.manage"); needProject(a, b.projectId, "Project");
+  if (!b.title?.trim()) throw rule("REQUIRED", "Give the meeting a title.");
+  for (const x of b.actions ?? []) checkOwnerM(b.projectId, x.ownerUserId, x.ownerCompanyId, "owner");
+  const m: MMeeting = { id: newId("mom"), number: nextNumber("MOM"), projectId: b.projectId, type: b.type, title: b.title.trim(), meetingDate: b.meetingDate, location: b.location ?? null, attendees: b.attendees ?? null,
+    minutes: b.minutes ?? "", nextMeetingDate: b.nextMeetingDate ?? null, status: "draft", issuedAt: null, createdBy: a.user.id, version: 1 };
+  v2.meetings.push(m);
+  for (const x of b.actions ?? []) createActionM(a, { ...x, projectId: b.projectId, meetingId: m.id });
+  audit(a, "meeting.created", "meeting", m.id, m.projectId, { number: m.number });
+  return m;
+}
+function issueMeetingM(a: Actor, id: string) {
+  need(a, "meeting.manage");
+  const m = byId(v2.meetings, id, "Meeting"); needProject(a, m.projectId, "Meeting");
+  if (m.status === "issued") throw rule("ISSUED", "Already issued.");
+  if (!m.minutes.trim()) throw rule("REQUIRED", "Write the minutes before issuing them.");
+  Object.assign(m, { status: "issued", issuedAt: nowIso(), version: m.version + 1 }); audit(a, "meeting.issued", "meeting", m.id, m.projectId, { number: m.number });
+  return { ok: true };
+}
+route("GET", "/api/meetings", (a, _p, qs) => {
+  need(a, "project.view");
+  const pid = qs.get("projectId"), t = today();
+  return v2.meetings.filter((m) => inScope(a, m.projectId) && (!pid || m.projectId === pid)).sort((x, y) => y.meetingDate.localeCompare(x.meetingDate)).map((m) => {
+    const acts = v2.actions.filter((x) => x.meetingId === m.id);
+    return { ...m, projectCode: project(m.projectId).code, actionCount: acts.length, openActions: acts.filter((x) => x.status === "open").length, lateActions: acts.filter((x) => x.status === "open" && x.dueDate < t).length };
+  });
+});
+route("POST", "/api/meetings", (a, _p, _q, b) => createMeetingM(a, b));
+route("GET", "/api/meetings/:id", (a, p) => {
+  const m = byId(v2.meetings, p.id, "Meeting"); needProject(a, m.projectId, "Meeting");
+  return { ...m, projectCode: project(m.projectId).code, projectName: project(m.projectId).name, createdByName: userName(m.createdBy), actions: v2.actions.filter((x) => x.meetingId === m.id).map(actionOut),
+    can: { edit: m.status === "draft" && can(a, "meeting.manage"), addActions: can(a, "meeting.manage") } };
+});
+route("PUT", "/api/meetings/:id", (a, p, _q, b) => {
+  need(a, "meeting.manage");
+  const m = byId(v2.meetings, p.id, "Meeting"); needProject(a, m.projectId, "Meeting");
+  if (m.status === "issued") throw rule("ISSUED", "Issued minutes cannot be changed.");
+  if (b.version !== m.version) throw conflict();
+  Object.assign(m, { type: b.type, title: b.title, meetingDate: b.meetingDate, location: b.location ?? null, attendees: b.attendees ?? null, minutes: b.minutes ?? "", nextMeetingDate: b.nextMeetingDate ?? null, version: m.version + 1 });
+  return m;
+});
+route("POST", "/api/meetings/:id/issue", (a, p) => issueMeetingM(a, p.id));
+
+// the coordination board
+type MItem = { kind: string; id: string; number: string; title: string; projectId: string; projectCode: string; owner: { kind: string; id: string | null; name: string; phone?: string | null }; dueDate: string | null; daysLate: number; priority: string; path: string; blocking: string | null };
+function openItemsM(a: Actor, projectId?: string | null): MItem[] {
+  need(a, "project.view");
+  const t = today(), ok = (pid: string) => inScope(a, pid) && (!projectId || pid === projectId), late = (d: string | null) => (d ? Math.max(0, daysBetween(d, t)) : 0);
+  const items: MItem[] = [];
+  for (const q of v2.queries.filter((x) => ok(x.projectId) && ["open", "answered"].includes(x.status))) {
+    const code = project(q.projectId).code;
+    if (q.status === "open") items.push({ kind: "query", id: q.id, number: q.number, title: q.subject, projectId: q.projectId, projectCode: code, owner: q.assigneeUserId ? { kind: "user", id: q.assigneeUserId, name: userName(q.assigneeUserId) ?? "" } : { kind: "company", id: q.assigneeCompanyId, name: companyName(q.assigneeCompanyId) ?? "" },
+      dueDate: q.dueDate, daysLate: late(q.dueDate), priority: q.priority, path: `/queries/${q.id}`, blocking: q.blockedActivity });
+    else items.push({ kind: "query_to_close", id: q.id, number: q.number, title: `Answered — close or send back: ${q.subject}`, projectId: q.projectId, projectCode: code, owner: { kind: "user", id: q.raisedBy, name: userName(q.raisedBy) ?? "" }, dueDate: null, daysLate: 0, priority: "normal", path: `/queries/${q.id}`, blocking: q.blockedActivity });
+  }
+  for (const x of v2.actions.filter((y) => ok(y.projectId) && y.status === "open")) items.push({ kind: "action", id: x.id, number: x.number, title: x.title, projectId: x.projectId, projectCode: project(x.projectId).code,
+    owner: x.ownerUserId ? { kind: "user", id: x.ownerUserId, name: userName(x.ownerUserId) ?? "" } : { kind: "company", id: x.ownerCompanyId, name: companyName(x.ownerCompanyId) ?? "" }, dueDate: x.dueDate, daysLate: late(x.dueDate), priority: x.priority, path: `/actions/${x.id}`, blocking: null });
+  for (const x of v2.dist.filter((y) => !y.ackAt)) {
+    const r = db.dRevs.find((y) => y.id === x.revisionId)!, d = db.drawings.find((y) => y.id === r.drawingId)!;
+    if (!ok(d.projectId)) continue;
+    items.push({ kind: "drawing_receipt", id: x.id, number: `${d.number} rev ${r.revision}`, title: `Confirm receipt: ${d.title}`, projectId: d.projectId, projectCode: project(d.projectId).code,
+      owner: x.userId ? { kind: "user", id: x.userId, name: userName(x.userId) ?? "" } : { kind: "company", id: x.companyId, name: `${companyName(x.companyId) ?? ""}${x.contactName ? ` (${x.contactName})` : ""}` }, dueDate: x.dueDate, daysLate: late(x.dueDate), priority: "normal", path: `/drawings/${d.id}`, blocking: null });
+  }
+  if (can(a, "rfi.view")) for (const r of db.rfis.filter((x) => ok(x.projectId) && RFI_OPEN.includes(x.status))) {
+    const st = rfiState(r, t), toC = st.ballInCourt === "consultant";
+    items.push({ kind: "rfi", id: r.id, number: r.number, title: r.subject, projectId: r.projectId, projectCode: project(r.projectId).code,
+      owner: toC ? { kind: "consultant", id: r.recipientCompanyId, name: companyName(r.recipientCompanyId) ?? "Consultant" } : { kind: "user", id: r.assigneeId ?? r.originatorId, name: userName(r.assigneeId ?? r.originatorId) ?? "" },
+      dueDate: toC ? r.responseDueDate : null, daysLate: st.daysOverdue, priority: ["urgent", "high"].includes(r.priority) ? "urgent" : "normal", path: `/rfis/${r.id}`, blocking: r.blockedActivity });
+  }
+  if (can(a, "submittal.view")) for (const s of db.submittals.filter((x) => ok(x.projectId) && ["draft", "with_consultant", "revise_resubmit", "rejected"].includes(x.status))) {
+    const st = subState(s, t), withC = st.ballInCourt === "consultant";
+    items.push({ kind: "submittal", id: s.id, number: s.number, title: s.title, projectId: s.projectId, projectCode: project(s.projectId).code,
+      owner: withC ? { kind: "consultant", id: s.consultantId, name: companyName(s.consultantId) ?? "Consultant" } : s.subcontractorId ? { kind: "company", id: s.subcontractorId, name: companyName(s.subcontractorId) ?? "" } : { kind: "edge", id: null, name: "EDGE document control" },
+      dueDate: withC ? st.dueDate : s.requiredBy, daysLate: withC ? st.daysOverdue : late(s.requiredBy), priority: st.lateForSite ? "urgent" : "normal", path: `/submittals/${s.id}`, blocking: null });
+  }
+  return items.sort((x, y) => y.daysLate - x.daysLate || (x.dueDate ?? "9999").localeCompare(y.dueDate ?? "9999"));
+}
+const coordinationRagM = (items: MItem[]) => {
+  const late = items.filter((i) => i.daysLate > 0), worst = Math.max(0, ...late.map((i) => i.daysLate));
+  return { open: items.length, late: late.length, worstDaysLate: worst, rag: (!items.length ? "green" : worst >= 5 || late.some((i) => i.blocking) ? "red" : late.length ? "amber" : "green") as Rag };
+};
+route("GET", "/api/projects/:projectId/coordination", (a, p) => {
+  needProject(a, p.projectId, "Project");
+  const items = openItemsM(a, p.projectId);
+  const groups = new Map<string, { owner: MItem["owner"]; items: MItem[]; late: number; worst: number }>();
+  for (const i of items) { const k = `${i.owner.kind}:${i.owner.id ?? i.owner.name}`; const g = groups.get(k) ?? { owner: { ...i.owner, phone: null }, items: [], late: 0, worst: 0 }; g.items.push(i); if (i.daysLate > 0) { g.late++; g.worst = Math.max(g.worst, i.daysLate); } groups.set(k, g); }
+  return { totals: { open: items.length, late: items.filter((i) => i.daysLate > 0).length, blocking: items.filter((i) => i.blocking && i.daysLate > 0).length },
+    groups: [...groups.values()].sort((x, y) => y.worst - x.worst || y.items.length - x.items.length) };
+});
+route("GET", "/api/my-items", (a) => openItemsM(a).filter((i) => i.owner.kind === "user" && i.owner.id === a.user.id));
+route("POST", "/api/auth/2fa/setup", () => { throw rule("PREVIEW", "Two-step sign-in is set up on the real server (it needs your phone's authenticator app)."); });
+route("PUT", "/api/auth/preferences", () => ({ ok: true }));
+
 export function handle(method: string, url: string, body: unknown): { status: number; body: unknown } {
   const u = new URL(url, "http://preview.local");
   try {
@@ -1843,5 +2143,39 @@ export function seed() {
     const pid = projectOf[pg.project];
     importBaselineM(pg.project === "DEMO-101" ? planner : pmB, pid, { format: "csv", text: baselineCsv(pg, d), fileName: pg.fileName, name: "Baseline rev 0 (demo)" });
     for (const snap of progressSnapshots(pg, d)) recordProgressM(pg.project === "DEMO-101" ? se : seB, pid, snap);
+  }
+
+  // Version 2: drawing distribution, site queries, meetings and actions (same data as the server demo).
+  const actorByEmail = (email: string) => actorOf(db.users.find((u) => u.email === email)!);
+  const COMPANY: Record<string, string> = { "SC-DEMO-01": "Al Noor Electromechanical (Demo)", "SC-DEMO-03": "Desert Rose Landscaping (Demo)" };
+  const ownerOf = (who: string) => who.startsWith("company:") ? { userId: null, companyId: db.partners.find((c) => c.name === COMPANY[who.slice(8)])!.id } : { userId: db.users.find((u) => u.email === who)!.id, companyId: null };
+  const pdfBlob = (lines: string[]) => new Blob([Uint8Array.from(demoPdf(lines), (c) => c.charCodeAt(0))], { type: "application/pdf" });
+  const pidOf = (code: string) => db.projects.find((x) => x.code === code)!.id;
+  for (const x of DEMO_DISTRIBUTIONS) {
+    const by = actorByEmail(x.by), pid = pidOf(x.project);
+    const f = storeFileM(pid, `${x.drawing} rev ${x.revision}.pdf`, pdfBlob(drawingPdfLines(x.drawing, x.revision, x.title)), by.user.id);
+    const rev = { revision: x.revision, issueDate: addDays(t, x.issuedDay), purpose: "for_construction", fileId: f.id, distribution: "Through EDGE SCM" };
+    const drawing = x.newDrawing ? createDrawing(by, { projectId: pid, number: x.drawing, title: x.title, discipline: x.discipline, firstRevision: rev }) : db.drawings.find((d) => d.number === x.drawing)!;
+    if (!x.newDrawing) addRev(by, drawing.id, rev);
+    const revId = db.dRevs.find((r) => r.fileId === f.id)!.id;
+    const owners = x.to.map(ownerOf);
+    distributeM(by, revId, { userIds: owners.filter((o) => o.userId).map((o) => o.userId!), companies: owners.filter((o) => o.companyId).map((o) => ({ companyId: o.companyId!, contactName: "Site engineer" })), dueDate: addDays(t, x.issuedDay + 2) });
+    for (const who of x.confirmed) ackM(actorByEmail(who), v2.dist.find((d) => d.revisionId === revId && d.userId === ownerOf(who).userId)!.id, null);
+  }
+  for (const q of DEMO_QUERIES) {
+    const by = actorByEmail(q.by), pid = pidOf(q.project), o = ownerOf(q.to);
+    const files = q.priority === "urgent" && q.project === "DEMO-101" ? [storeFileM(pid, "C4 clash mark-up.pdf", pdfBlob(["Mark-up: grid C/4 level 4", "Sprinkler main vs supply duct 600x400", "DEMO - synthetic"]), by.user.id).id] : [];
+    const created = createQueryM(by, { projectId: pid, discipline: q.discipline, subject: q.subject, question: q.question, location: q.location ?? null, blockedActivity: q.blocked ?? null, priority: q.priority ?? "normal",
+      assigneeUserId: o.userId, assigneeCompanyId: o.companyId, fileIds: files });
+    Object.assign(v2.queries.find((x) => x.id === created.id)!, { dueDate: addDays(t, q.dueDay), createdAt: `${addDays(t, q.raisedDay)}T05:30:00.000Z` });
+    if (q.answer) answerQueryM(actorByEmail(q.answer.by), created.id, { answer: q.answer.text });
+    if (q.closed) closeQueryM(by, created.id);
+  }
+  for (const m of DEMO_MEETINGS) {
+    const by = actorByEmail(m.by);
+    const created = createMeetingM(by, { projectId: pidOf(m.project), type: m.type, title: m.title, meetingDate: addDays(t, m.day), attendees: m.attendees, minutes: m.minutes,
+      actions: m.actions.map((x) => { const o = ownerOf(x.owner); return { title: x.title, ownerUserId: o.userId, ownerCompanyId: o.companyId, dueDate: addDays(t, x.dueDay), priority: x.priority ?? "normal" }; }) });
+    if (m.issued) issueMeetingM(by, created.id);
+    for (const x of m.actions.filter((y) => y.done)) completeActionM(actorByEmail(x.done!.by), v2.actions.find((y) => y.title === x.title)!.id, { note: x.done!.note ?? null });
   }
 }

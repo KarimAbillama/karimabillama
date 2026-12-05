@@ -16,3 +16,11 @@ export function workdaysBetween(from: string, to: string) {
   for (let d = addDays(from, 1); d <= to; d = addDays(d, 1)) if (SITE_WORKING_DAYS.includes(weekday(d))) n++;
   return n;
 }
+
+/** The date `n` working days after `from` (n = 0 returns the next working day on or after `from`). */
+export function addWorkdays(from: string, n: number) {
+  let d = from;
+  while (!SITE_WORKING_DAYS.includes(weekday(d))) d = addDays(d, 1);
+  for (let i = 0; i < n; ) { d = addDays(d, 1); if (SITE_WORKING_DAYS.includes(weekday(d))) i++; }
+  return d;
+}
