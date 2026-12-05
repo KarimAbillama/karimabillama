@@ -20,6 +20,7 @@ import { createPo, getPo, receiveGoods, submitPo } from "../services/purchasing.
 import { dispatchTransfer, issueStock, postOpeningBalance } from "../services/inventory.js";
 import { createSubmittal, recordResponse, setCodes, submitToConsultant } from "../services/submittals.js";
 import { createSiteReport, reviewSiteReport, submitSiteReport } from "../services/siteReports.js";
+import { siteReports as siteReportsT } from "./schema.js";
 import { addProgressUpdate } from "../services/overview.js";
 import { addRevision, createDrawing } from "../services/drawings.js";
 import { closeRfi, createRfi, issueRfi, recordRfiResponse, sendForReview } from "../services/rfis.js";
@@ -313,6 +314,7 @@ async function projectControlDemo(db: DB, r: {
   const daily = async (author: Actor, reviewer: Actor | null, projectId: string, siteId: string, date: string, workDone: string, manpower: { trade: string; companyId?: string; headcount: number }[], extra: Record<string, unknown> = {}) => {
     const rep = await createSiteReport(db, author, { projectId, siteId, reportDate: date, weather: "Clear, 33–36 °C", workDone, manpower, ...extra });
     await submitSiteReport(db, author, rep.id);
+    await db.update(siteReportsT).set({ submittedAt: new Date(`${date}T14:30:00Z`) }).where(eq(siteReportsT.id, rep.id)); // demo: sent that evening
     if (reviewer) await reviewSiteReport(db, reviewer, rep.id, "accept");
   };
   for (const [i, d] of workdays.entries()) {
@@ -473,6 +475,8 @@ async function coordinationDemo(db: DB) {
     await db.update(siteQueries).set({ dueDate: d(q.dueDay), createdAt: new Date(`${d(q.raisedDay)}T05:30:00Z`) }).where(eq(siteQueries.id, created.id));
     if (q.answer) await coord.answerQuery(db, await actor(q.answer.by), created.id, { answer: q.answer.text });
     if (q.closed) await coord.closeQuery(db, by, created.id, {});
+    // Demo timeline: answered and closed on the days in the demo data (the history rows keep the seed time).
+    if (q.answer) await db.update(siteQueries).set({ answeredAt: new Date(`${d(q.answer.day)}T09:15:00Z`), closedAt: q.closed ? new Date(`${d(q.closed.day)}T06:40:00Z`) : null }).where(eq(siteQueries.id, created.id));
   }
 
   for (const m of DEMO_MEETINGS) {
@@ -484,6 +488,7 @@ async function coordinationDemo(db: DB) {
     for (const a of m.actions.filter((x) => x.done)) {
       const [row] = await db.select().from(actionsT).where(eq(actionsT.title, a.title));
       await coord.completeAction(db, await actor(a.done!.by), row.id, { note: a.done!.note ?? null });
+      await db.update(actionsT).set({ closedAt: new Date(`${d(a.done!.day)}T11:00:00Z`) }).where(eq(actionsT.id, row.id));
     }
     void meetingsT;
   }

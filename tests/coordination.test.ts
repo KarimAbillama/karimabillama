@@ -149,7 +149,7 @@ describe("meetings and actions", () => {
     const o = await overview(db, fx.actors.pmA);
     const row = o.projects.find((p) => p.project.id === fx.projA.id)!;
     expect(row.coordination).toMatchObject({ late: 1, worstDaysLate: 6, rag: "red" });
-    expect(row.attention).toEqual(expect.arrayContaining([expect.stringMatching(/1 coordination item\(s\) late \(worst 6 days\)/)]));
+    expect(row.attention).toEqual(expect.arrayContaining([expect.stringMatching(/1 coordination item late \(worst 6 days\)/)]));
     const mine = await co.myItems(db, fx.actors.foremanA);
     expect(mine.map((i) => i.kind)).toEqual(["drawing_receipt"]);
     await expect(co.coordinationBoard(db, fx.actors.engineerB, fx.projA.id)).rejects.toMatchObject({ status: 404 });
@@ -244,5 +244,28 @@ describe("search (version 3 interface)", () => {
     expect(await search(db, fx.actors.pmA, "d")).toEqual([]);
     expect((await search(db, fx.actors.foremanA, "Tile layout")).some((h) => h.kind === "rfi")).toBe(true);
     expect((await search(db, fx.actors.storeA, "Tile layout")).some((h) => h.kind === "rfi")).toBe(false);
+  });
+});
+
+describe("project pulse (version 3.1)", () => {
+  it("measures answer times against the due dates and lists recent events, only inside the project", async () => {
+    const { projectPulse } = await import("../server/services/pulse.js");
+    // A second query, answered after its due date.
+    const late = await co.createQuery(db, fx.actors.engineerA, { projectId: fx.projA.id, discipline: "structural", subject: "Sleeve through slab edge", question: "Allowed?", assigneeUserId: fx.actors.pmA.userId });
+    await co.answerQuery(db, fx.actors.pmA, late.id, { answer: "Yes, 300 mm from the edge." });
+    await db.update(siteQueries).set({ dueDate: addDays(today, -1), createdAt: new Date(Date.now() - 6 * 86_400_000) }).where(eq(siteQueries.id, late.id));
+
+    const p = await projectPulse(db, fx.actors.foremanA, fx.projA.id);
+    expect(p.queries).toMatchObject({ answered: 2, onTimePct: 50 });
+    expect(p.queries.avgWorkdays).toBeGreaterThan(0);
+    expect(p.drawings.sent).toBeGreaterThanOrEqual(3);
+    expect(p.drawings.confirmed + p.drawings.waiting).toBe(p.drawings.sent);
+    expect(p.actions.closed).toBeGreaterThanOrEqual(1);
+    expect(p.activity.length).toBeGreaterThan(0);
+    expect(p.activity.some((e) => e.verb === "answered" && e.number === late.number)).toBe(true);
+    expect(p.activity.some((e) => e.kind === "drawing" && e.verb.startsWith("sent to"))).toBe(true);
+    expect([...p.activity].sort((a, b) => b.at.localeCompare(a.at))).toEqual(p.activity);
+    expect(JSON.stringify(p)).not.toMatch(/price|cost|rate/i);
+    await expect(projectPulse(db, fx.actors.engineerB, fx.projA.id)).rejects.toMatchObject({ status: 404 });
   });
 });

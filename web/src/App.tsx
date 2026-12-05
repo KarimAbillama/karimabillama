@@ -1,31 +1,75 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
+import { lazyFrom } from "./lazy";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { get, post, ApiError } from "./api";
 import type { Me, Reference } from "./types";
 import { AppContext, ErrorBox, Loading, useApp } from "./ui";
 import { Home } from "./pages/Home";
-import { MrList, MrDetail, MrForm } from "./pages/MaterialRequests";
-import { PoList, PoDetail, PoForm } from "./pages/PurchaseOrders";
-import { StockPage, StockCard, IssueForm } from "./pages/Stock";
-import { TransferList, TransferForm, TransferDetail } from "./pages/Transfers";
-import { ProjectReport } from "./pages/Report";
-import { ApprovalsInbox } from "./pages/Approvals";
-import { AdminUsers, AuditLog } from "./pages/Admin";
-import { Overview } from "./pages/Overview";
-import { SubmittalDetail, SubmittalForm, SubmittalList } from "./pages/Submittals";
-import { SiteReportDetail, SiteReportForm, SiteReportList } from "./pages/SiteReports";
-import { RfiDetail, RfiForm, RfiList } from "./pages/Rfis";
-import { DrawingDetail, DrawingForm, DrawingList } from "./pages/Drawings";
 import { AccountPage, ChangePassword, TwoFactorSetup } from "./pages/Account";
-import { CoordinationBoard } from "./pages/Coordination";
-import { QueryDetail, QueryForm, QueryList } from "./pages/Queries";
-import { ActionDetail, ActionList, ActionNew, MeetingDetail, MeetingForm, MeetingList } from "./pages/Meetings";
-import { CurrentDrawings } from "./pages/Drawings";
 import { ProjectWorkspace, ProjectsPage } from "./pages/Projects";
 import { Shell } from "./shell";
-import { ContractPage } from "./pages/Contract";
-import { BoqPage } from "./pages/Boq";
-import { ProgrammePage } from "./pages/Programme";
+import { CoordinationBoard } from "./pages/Coordination";
+
+// Screens load on first use (see lazy.ts); Today and the project workspace load at once.
+const pMaterialRequests = lazyFrom(() => import("./pages/MaterialRequests"));
+const MrList = pMaterialRequests("MrList");
+const MrDetail = pMaterialRequests("MrDetail");
+const MrForm = pMaterialRequests("MrForm");
+const pPurchaseOrders = lazyFrom(() => import("./pages/PurchaseOrders"));
+const PoList = pPurchaseOrders("PoList");
+const PoDetail = pPurchaseOrders("PoDetail");
+const PoForm = pPurchaseOrders("PoForm");
+const pStock = lazyFrom(() => import("./pages/Stock"));
+const StockPage = pStock("StockPage");
+const StockCard = pStock("StockCard");
+const IssueForm = pStock("IssueForm");
+const pTransfers = lazyFrom(() => import("./pages/Transfers"));
+const TransferList = pTransfers("TransferList");
+const TransferForm = pTransfers("TransferForm");
+const TransferDetail = pTransfers("TransferDetail");
+const pReport = lazyFrom(() => import("./pages/Report"));
+const ProjectReport = pReport("ProjectReport");
+const pApprovals = lazyFrom(() => import("./pages/Approvals"));
+const ApprovalsInbox = pApprovals("ApprovalsInbox");
+const pAdmin = lazyFrom(() => import("./pages/Admin"));
+const AdminUsers = pAdmin("AdminUsers");
+const AuditLog = pAdmin("AuditLog");
+const pOverview = lazyFrom(() => import("./pages/Overview"));
+const Overview = pOverview("Overview");
+const pSubmittals = lazyFrom(() => import("./pages/Submittals"));
+const SubmittalDetail = pSubmittals("SubmittalDetail");
+const SubmittalForm = pSubmittals("SubmittalForm");
+const SubmittalList = pSubmittals("SubmittalList");
+const pSiteReports = lazyFrom(() => import("./pages/SiteReports"));
+const SiteReportDetail = pSiteReports("SiteReportDetail");
+const SiteReportForm = pSiteReports("SiteReportForm");
+const SiteReportList = pSiteReports("SiteReportList");
+const pRfis = lazyFrom(() => import("./pages/Rfis"));
+const RfiDetail = pRfis("RfiDetail");
+const RfiForm = pRfis("RfiForm");
+const RfiList = pRfis("RfiList");
+const pDrawings = lazyFrom(() => import("./pages/Drawings"));
+const DrawingDetail = pDrawings("DrawingDetail");
+const DrawingForm = pDrawings("DrawingForm");
+const DrawingList = pDrawings("DrawingList");
+const pQueries = lazyFrom(() => import("./pages/Queries"));
+const QueryDetail = pQueries("QueryDetail");
+const QueryForm = pQueries("QueryForm");
+const QueryList = pQueries("QueryList");
+const pMeetings = lazyFrom(() => import("./pages/Meetings"));
+const ActionDetail = pMeetings("ActionDetail");
+const ActionList = pMeetings("ActionList");
+const ActionNew = pMeetings("ActionNew");
+const MeetingDetail = pMeetings("MeetingDetail");
+const MeetingForm = pMeetings("MeetingForm");
+const MeetingList = pMeetings("MeetingList");
+const CurrentDrawings = pDrawings("CurrentDrawings");
+const pContract = lazyFrom(() => import("./pages/Contract"));
+const ContractPage = pContract("ContractPage");
+const pBoq = lazyFrom(() => import("./pages/Boq"));
+const BoqPage = pBoq("BoqPage");
+const pProgramme = lazyFrom(() => import("./pages/Programme"));
+const ProgrammePage = pProgramme("ProgrammePage");
 
 /** Owners and managers who look across all projects start on the overview. */
 const OVERVIEW_FIRST = ["director", "operations_manager", "management_viewer"];
@@ -85,6 +129,7 @@ export function App() {
   return (
     <AppContext.Provider value={ctx}>
       <Shell overviewFirst={me.roles.some((r) => OVERVIEW_FIRST.includes(r))} onLogout={() => { setMe(null); setRef(null); }}>
+        <Suspense fallback={<Loading />}>
         <Routes>
           <Route path="/" element={me.roles.some((r) => OVERVIEW_FIRST.includes(r)) ? <Overview /> : <Home />} />
           <Route path="/today" element={<Home />} />
@@ -144,6 +189,7 @@ export function App() {
           <Route path="/account" element={<AccountPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </Shell>
     </AppContext.Provider>
   );

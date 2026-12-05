@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useState } from "react";
+import { Link } from "react-router-dom";
 import { post, put, useApi, type ApiError } from "../api";
 import { Card, Empty, ErrorBox, Field, Loading, Page, fmtDate, fmtMoney, todayDubai, useApp } from "../ui";
-import { pickProject, readTextFile } from "../files";
+import { readTextFile } from "../files";
 
 const KIND_LABEL: Record<string, string> = {
   performance_bond: "Performance bond", advance_payment_guarantee: "Advance payment guarantee", retention_bond: "Retention bond",
@@ -27,29 +27,8 @@ interface BudgetView { rows: { costCodeId: string; costCode: string; name: strin
 
 const pctText = (v: string | null) => (v === null ? "—" : `${Number(v)}%`);
 
-/** The project a page shows: ?project= in the link, else the top-bar project; follows later top-bar changes. */
-export function usePageProject() {
-  const { ref, projectId: selected } = useApp();
-  const [search] = useSearchParams();
-  const [projectId, setProjectId] = useState(search.get("project") ?? pickProject(selected, ref.projects));
-  const first = useRef(true);
-  useEffect(() => {
-    if (first.current) { first.current = false; return; }
-    if (selected) setProjectId(selected);
-  }, [selected]);
-  return [projectId, setProjectId] as const;
-}
-
-export function ProjectPicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
-  const { ref } = useApp();
-  return (
-    <div className="filters">
-      <select aria-label="Project" value={value} onChange={(e) => onChange(e.target.value)}>
-        {ref.projects.map((p) => <option key={p.id} value={p.id}>{p.code} — {p.name}</option>)}
-      </select>
-    </div>
-  );
-}
+export { ProjectPicker, usePageProject } from "../projectPicker";
+import { ProjectPicker, usePageProject } from "../projectPicker";
 
 /** Contract terms, guarantees and insurances, BOQ status and the cost budget for one project. */
 export function ContractPage() {

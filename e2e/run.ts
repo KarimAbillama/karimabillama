@@ -73,7 +73,8 @@ try {
   await step("site engineer raises and submits a material request", async () => {
     const { page, close } = await session("engineer.marina@demo.edge.test");
     await page.screenshot({ path: `${SHOTS}/01-home-site-engineer.png`, fullPage: true });
-    await page.getByRole("link", { name: "New material request" }).click();
+    await page.getByRole("button", { name: "New", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Material request/ }).click();
     await selectProject(page);
     await page.getByLabel("Purpose / work description").fill("E2E: Level 15 partitions");
     await page.getByLabel("Item", { exact: true }).selectOption({ label: "GYP-BRD-125 — Gypsum board 12.5 mm, 1200×2400, standard (pcs)" });
@@ -235,7 +236,8 @@ try {
 
   await step("an RFI is raised, warned about a superseded drawing, reviewed, issued, answered and closed", async () => {
     const eng = await session("engineer.marina@demo.edge.test");
-    await eng.page.getByRole("link", { name: "New RFI" }).first().click();
+    await eng.page.getByRole("button", { name: "New", exact: true }).click();
+    await eng.page.getByRole("menuitem", { name: /^RFI to the consultant/ }).click();
     await field(eng.page, "Location").fill("Level 2, corridor A");
     await field(eng.page, "Subject").fill("Skirting detail at shaft walls");
     await field(eng.page, "Question to the consultant").fill("Please confirm the skirting detail where gypsum shaft walls meet the floor finish.");
@@ -349,6 +351,9 @@ try {
     await openProject(page);
     await page.getByText("Late and holding up site work").waitFor();
     await page.getByText("Update the RCP for level 6").waitFor();
+    // Version 3.1 overview: response times and the activity feed show the minutes just issued.
+    await page.getByText("How fast we respond").waitFor();
+    await page.locator(".feed li", { hasText: "issued minutes" }).first().waitFor();
     await page.screenshot({ path: `${SHOTS}/22-coordination-board.png`, fullPage: true });
     await close();
   });

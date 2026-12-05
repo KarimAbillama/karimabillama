@@ -29,9 +29,9 @@ export const drawingPdfLines = (number: string, rev: string, title: string) => [
 
 type Who = string; // demo user email, or "company:<code>"
 export interface DemoQuery { project: string; by: Who; to: Who; discipline: string; subject: string; question: string; location?: string; blocked?: string; priority?: "urgent" | "normal";
-  raisedDay: number; dueDay: number; answer?: { by: Who; text: string }; closed?: boolean }
+  raisedDay: number; dueDay: number; answer?: { by: Who; text: string; day: number }; closed?: { day: number } }
 export interface DemoMeeting { project: string; by: Who; type: "progress" | "coordination" | "client"; title: string; day: number; attendees: string; minutes: string; issued: boolean;
-  actions: { title: string; owner: Who; dueDay: number; priority?: "urgent"; done?: { by: Who; note?: string } }[] }
+  actions: { title: string; owner: Who; dueDay: number; priority?: "urgent"; done?: { by: Who; note?: string; day: number } }[] }
 export interface DemoDistribution { project: string; drawing: string; title: string; discipline: string; revision: string; issuedDay: number; by: Who; to: Who[]; confirmed: Who[]; newDrawing?: boolean }
 
 export const DEMO_DISTRIBUTIONS: DemoDistribution[] = [
@@ -47,12 +47,12 @@ export const DEMO_QUERIES: DemoQuery[] = [
     location: "Level 4, grid C/4 to C/5", blocked: "Ceiling closing, level 4" },
   { project: "DEMO-101", by: "engineer.marina@demo.edge.test", to: "dc@demo.edge.test", discipline: "architectural", raisedDay: -4, dueDay: -1,
     subject: "Lobby floor: tile per ARC-L02-201 rev C or the interior design pack?", question: "Rev C shows porcelain 600x600; the ID pack shows marble. Which do we set out?",
-    location: "Level 1 lobby", answer: { by: "dc@demo.edge.test", text: "Build to ARC-L02-201 rev C (porcelain). The ID pack is not issued for construction. RFI already raised on the marble option." } },
+    location: "Level 1 lobby", answer: { by: "dc@demo.edge.test", day: -2, text: "Build to ARC-L02-201 rev C (porcelain). The ID pack is not issued for construction. RFI already raised on the marble option." } },
   { project: "DEMO-101", by: "foreman.marina@demo.edge.test", to: "company:SC-DEMO-01", discipline: "mechanical", raisedDay: 0, dueDay: 2,
     subject: "Sleeve positions for level 5 slab pour", question: "We pour level 5 on Thursday. Send the sleeve positions for the risers in grid B.", location: "Level 5, grid B" },
   { project: "DEMO-101", by: "engineer.marina@demo.edge.test", to: "pm.marina@demo.edge.test", discipline: "structural", raisedDay: -9, dueDay: -6,
     subject: "Core drill through beam B3-07?", question: "Can we core 150 mm through beam B3-07 for the drain?", location: "Level 3",
-    answer: { by: "pm.marina@demo.edge.test", text: "No. Reroute the drain below the beam; detail agreed with the structural engineer." }, closed: true },
+    answer: { by: "pm.marina@demo.edge.test", day: -8, text: "No. Reroute the drain below the beam; detail agreed with the structural engineer." }, closed: { day: -7 } },
   { project: "DEMO-102", by: "engineer.villa@demo.edge.test", to: "pm.villa@demo.edge.test", discipline: "landscape", priority: "urgent", raisedDay: -5, dueDay: -3,
     subject: "Pool coping stone: which sample was approved?", question: "Two samples are on site (honed and flamed). Which one do we order?", location: "Pool", blocked: "Pool coping installation" },
 ];
@@ -63,8 +63,8 @@ export const DEMO_MEETINGS: DemoMeeting[] = [
     minutes: "1. Level 4 ceiling: duct and sprinkler main clash at C/4. MEP to revise the duct shop drawing.\n2. Level 3 RCP rev D to be issued to subcontractors this week.\n3. Level 5 sleeves to be confirmed before the pour.",
     actions: [
       { title: "Submit revised duct shop drawing for level 4", owner: "company:SC-DEMO-01", dueDay: -2, priority: "urgent" },
-      { title: "Mark up the sprinkler reroute on the level 4 drawing", owner: "engineer.marina@demo.edge.test", dueDay: -1, done: { by: "engineer.marina@demo.edge.test" } },
-      { title: "Issue ARC-L03-202 rev D to site and subcontractors", owner: "dc@demo.edge.test", dueDay: -4, done: { by: "dc@demo.edge.test" } },
+      { title: "Mark up the sprinkler reroute on the level 4 drawing", owner: "engineer.marina@demo.edge.test", dueDay: -1, done: { by: "engineer.marina@demo.edge.test", day: -1 } },
+      { title: "Issue ARC-L03-202 rev D to site and subcontractors", owner: "dc@demo.edge.test", dueDay: -4, done: { by: "dc@demo.edge.test", day: -5 } },
     ] },
   { project: "DEMO-101", by: "pm.marina@demo.edge.test", type: "progress", title: "Weekly progress meeting #18", day: -2, issued: true,
     attendees: "Demo PM Marina, Demo Planning Engineer, Demo Site Engineer Marina, Demo Quantity Surveyor",

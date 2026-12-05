@@ -498,3 +498,76 @@ main { flex: 1; }
 .big-mark { width: 44px; height: 44px; border-radius: 12px; font-size: 1.3rem; }
 .login-h { font-size: 1.2rem; margin: 0.3rem 0 0; }
 .card-head h2 .avatar { margin-right: 0.15rem; }
+
+/* ═══════════════ Version 3.1: project overview and Today, after the leading construction platforms ═══════════════ */
+.ov { padding: 0 1.5rem; }
+.ov h2 { font-size: 1rem; margin: 0; }
+.ov-top { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 0.9rem; margin-top: 1.1rem; }
+.ov-top > .card { margin: 0; box-shadow: var(--shadow); }
+.ov-progress { display: flex; flex-direction: column; }
+.ov-progress .ovp-figs { margin-bottom: auto; }
+.ovp-head { display: flex; justify-content: space-between; align-items: baseline; }
+.ovp-head a { font-size: 0.88rem; font-weight: 600; }
+.ovp-figs { display: flex; align-items: center; gap: 1.2rem; margin: 0.6rem 0 1rem; }
+.ovp-big { font-size: clamp(2.8rem, 5vw, 3.6rem); font-weight: 750; line-height: 1; letter-spacing: -0.03em; color: var(--brand); font-variant-numeric: tabular-nums; }
+.ovp-big small { font-size: 0.45em; font-weight: 650; margin-left: 2px; color: var(--muted); }
+.ovp-side { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.92rem; }
+.late-text { color: var(--red-strong); font-weight: 650; }
+.ok-text { color: var(--green); font-weight: 650; }
+.ovp-bar { position: relative; height: 14px; background: var(--grey-bg); border-radius: 99px; margin-top: 1.6rem; }
+.ovp-bar span { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 99px; }
+.ovp-bar i { position: absolute; top: -6px; bottom: -6px; width: 2px; background: var(--brand); }
+.ovp-bar i b { position: absolute; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); font-size: 0.72rem; font-weight: 650; white-space: nowrap; color: var(--brand); }
+.ovp-scale { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--muted); margin-top: 0.35rem; }
+.ov-next { display: flex; flex-direction: column; gap: 0.6rem; align-items: flex-start; }
+.ov-next .btn { align-self: stretch; text-align: center; justify-content: center; }
+.next-item { display: flex; flex-direction: column; gap: 0.2rem; align-self: stretch; padding: 0.7rem 0.8rem; border: 1px solid var(--line); border-radius: 10px; color: var(--text); }
+.next-item:hover { text-decoration: none; border-color: var(--line-strong); }
+.next-item.late { border-left: 4px solid var(--red-strong); }
+.next-item .badge { align-self: flex-start; }
+a.health-card, button.health-card { display: block; color: var(--text); text-align: left; font: inherit; cursor: pointer; transition: border-color .15s, transform .15s; }
+a.health-card:hover, button.health-card:hover { text-decoration: none; border-color: var(--line-strong); transform: translateY(-1px); }
+.pulse { margin-top: 1.2rem; }
+.pulse h2 { display: flex; align-items: baseline; gap: 0.5rem; }
+.pulse-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.7rem; margin-top: 0.6rem; }
+.pulse-tile { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 0.8rem 0.9rem; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 0.3rem; }
+.pt-label { font-size: 0.8rem; font-weight: 600; color: var(--muted); }
+.pt-value { font-size: 1.45rem; font-weight: 750; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.pt-sub { font-size: 0.8rem; color: var(--muted); }
+.meter { height: 6px; background: var(--grey-bg); border-radius: 99px; overflow: hidden; }
+.meter span { display: block; height: 100%; background: var(--brand); border-radius: 99px; }
+.ov-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.9rem; margin-top: 1.2rem; align-items: start; }
+.ov-cols > .card { margin: 0; }
+.ov-card h2 { display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.5rem; }
+.att-list { list-style: none; margin: 0; padding: 0; }
+.att-list li { border-top: 1px solid var(--line); }
+.att-list li:first-child { border-top: 0; }
+.att-list a, .att-list button { display: flex; align-items: center; gap: 0.6rem; width: 100%; padding: 0.55rem 0.2rem; color: var(--text); background: none; border: 0; font: inherit; text-align: left; cursor: pointer; }
+.att-list a:hover, .att-list button:hover { text-decoration: none; background: var(--grey-bg); }
+.att-list span { flex: 1; font-size: 0.92rem; }
+.att-list em { font-style: normal; font-size: 0.78rem; color: var(--muted); white-space: nowrap; }
+.att-list i { width: 8px; height: 8px; border-radius: 99px; flex-shrink: 0; }
+.sev-red { background: var(--red-strong); } .sev-amber { background: #eab308; }
+.feed { list-style: none; margin: 0; padding: 0; }
+.feed li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 0.6rem; align-items: start; padding: 0.5rem 0; border-top: 1px solid var(--line); font-size: 0.9rem; }
+.feed li:first-child { border-top: 0; }
+.feed .avatar { margin-top: 1px; }
+.feed-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.feed time { white-space: nowrap; }
+#who-holds-what { scroll-margin-top: 70px; }
+.today-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.7rem; margin-bottom: 1rem; }
+.today-stats div { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 0.7rem 0.9rem; box-shadow: var(--shadow); display: flex; flex-direction: column; }
+.today-stats b { font-size: 1.6rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.today-stats span { font-size: 0.8rem; color: var(--muted); }
+.today-stats .is-late b { color: var(--red-strong); }
+.show-more { margin-top: 0.5rem; }
+@media (max-width: 860px) {
+  .ov { padding: 0 1rem; }
+  .ov-top, .ov-cols { grid-template-columns: minmax(0, 1fr); }
+  .pulse-grid { grid-template-columns: minmax(0, 1fr); }
+  .today-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.4rem; }
+  .today-stats div { padding: 0.5rem 0.55rem; }
+  .today-stats b { font-size: 1.3rem; }
+  .today-stats span { font-size: 0.72rem; line-height: 1.25; }
+}
+@media (max-width: 600px) { .ovp-figs { gap: 0.8rem; } }

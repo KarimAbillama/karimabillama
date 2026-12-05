@@ -102,7 +102,7 @@ describe("RFIs (scenario 7)", () => {
     const o = await overview(db, fx.actors.director);
     const a = o.projects.find((p) => p.project.id === fx.projA.id)!;
     expect(a.rfis).toMatchObject({ overdue: 1, blocking: 1, rag: "red" });
-    expect(a.attention.some((t) => t.includes("RFI(s) overdue"))).toBe(true);
+    expect(a.attention.some((t) => /RFIs? overdue/.test(t))).toBe(true);
   });
 
   it("an incomplete answer can be re-issued as a new round, with a reason", async () => {

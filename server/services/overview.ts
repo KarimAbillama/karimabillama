@@ -39,6 +39,8 @@ export const RAG = {
   safetyLookbackDays: 30,
 };
 export type Rag = "red" | "amber" | "green" | "none";
+/** "1 RFI", "3 RFIs": counts in plain English. */
+const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const worst = (...r: Rag[]): Rag => (r.includes("red") ? "red" : r.includes("amber") ? "amber" : r.includes("green") ? "green" : "none");
 
 // ───────────── progress ─────────────
@@ -163,9 +165,9 @@ export async function overview(db: DbOrTx, actor: Actor) {
       approvalsRag = !mine.length ? "none" : lateForSite.length || maxOverdue > RAG.submittalRedOverdueDays ? "red" : overdue.length || toResubmit.length ? "amber" : "green";
       approvals = { total: mine.length, withConsultant: withConsultant.length, overdue: overdue.length, maxOverdueDays: maxOverdue, toResubmit: toResubmit.length,
         lateForSite: lateForSite.length, approved: mine.filter((x) => x.s.status === "approved").length, rag: approvalsRag };
-      if (overdue.length) attention.push(`${overdue.length} submittal(s) overdue with the consultant (worst ${maxOverdue} days)`);
-      if (toResubmit.length) attention.push(`${toResubmit.length} submittal(s) to revise and resubmit`);
-      if (lateForSite.length) attention.push(`${lateForSite.length} submittal(s) not approved by the date site needs them`);
+      if (overdue.length) attention.push(`${n(overdue.length, "submittal")} overdue with the consultant (worst ${n(maxOverdue, "day")})`);
+      if (toResubmit.length) attention.push(`${n(toResubmit.length, "submittal")} to revise and resubmit`);
+      if (lateForSite.length) attention.push(`${n(lateForSite.length, "submittal")} not approved by the date site needs them`);
     }
 
     // RFIs
@@ -180,8 +182,8 @@ export async function overview(db: DbOrTx, actor: Actor) {
       const toClose = mine.filter((x) => x.r.status === "responded").length;
       rfiRag = !mine.length ? "green" : maxOverdue > RAG.rfiRedOverdueDays || blocking.length ? "red" : overdue.length ? "amber" : "green";
       rfiSummary = { open: mine.length, withConsultant: withConsultant.length, overdue: overdue.length, maxOverdueDays: maxOverdue, blocking: blocking.length, toClose, rag: rfiRag };
-      if (overdue.length) attention.push(`${overdue.length} RFI(s) overdue with the consultant (worst ${maxOverdue} days)${blocking.length ? `, ${blocking.length} holding up site work` : ""}`);
-      if (toClose) attention.push(`${toClose} answered RFI(s) to act on and close`);
+      if (overdue.length) attention.push(`${n(overdue.length, "RFI")} overdue with the consultant (worst ${n(maxOverdue, "day")})${blocking.length ? `, ${blocking.length} holding up site work` : ""}`);
+      if (toClose) attention.push(`${n(toClose, "answered RFI")} to act on and close`);
     }
 
     // Site reporting and safety
@@ -198,16 +200,16 @@ export async function overview(db: DbOrTx, actor: Actor) {
     const siteRag: Rag = p.status !== "active" ? "none" : missing >= RAG.siteRedMissingWorkdays ? "red" : missing > 0 || delays.length ? "amber" : "green";
     const safetyRag: Rag = !pr.length ? "none" : incidents > 0 ? "red" : "green";
     if (p.status === "active" && missing > 0) attention.push(lastDate ? `No site report since ${lastDate}` : "No site reports in the last 30 days");
-    if (delays.length) attention.push(`Work held up on ${delays.length} day(s) this week: ${causes.join(", ")}`);
-    if (incidents) attention.push(`${incidents} safety incident(s) in the last ${RAG.safetyLookbackDays} days`);
+    if (delays.length) attention.push(`Work held up on ${n(delays.length, "day")} this week: ${causes.join(", ")}`);
+    if (incidents) attention.push(`${n(incidents, "safety incident")} in the last ${RAG.safetyLookbackDays} days`);
 
     // Material supply
     const latePos = openPos.filter((o) => o.projectId === p.id).map((o) => ({ o, due: o.promisedDate ?? o.requiredDate })).filter((x) => x.due && x.due < today);
     const worstLate = Math.max(0, ...latePos.map((x) => daysBetween(x.due!, today)));
     const uncoveredLate = mrLines.filter((l) => l.projectId === p.id && l.requiredDate <= addDays(today, 3) && fulfil.get(l.id)!.uncovered.gt(0)).length;
     const supplyRag: Rag = worstLate > RAG.deliveryRedLateDays ? "red" : latePos.length || uncoveredLate ? "amber" : "green";
-    if (latePos.length) attention.push(`${latePos.length} late deliveries (worst ${worstLate} days)`);
-    if (uncoveredLate) attention.push(`${uncoveredLate} material request line(s) needed within 3 days and not covered`);
+    if (latePos.length) attention.push(`${n(latePos.length, "late delivery", "late deliveries")} (worst ${n(worstLate, "day")})`);
+    if (uncoveredLate) attention.push(`${n(uncoveredLate, "material request line")} needed within 3 days and not covered`);
 
     // Money: purchasing (cost.view) and the contract side (contract.view). Certificates and payments come next.
     let money = null;
@@ -219,13 +221,13 @@ export async function overview(db: DbOrTx, actor: Actor) {
         workDone: cs && cs.boqStatus === "confirmed" ? cs.workDone : null, workDonePct: cs && cs.boqStatus === "confirmed" ? cs.workDonePct : null,
         boqStatus: cs?.boqStatus ?? null, notTracked: ["certified", "paid", "variations", "retention"] };
     }
-    if (cs?.expired) attention.push(`${cs.expired} guarantee/insurance expired`);
-    if (cs?.expiring) attention.push(`${cs.expiring} guarantee/insurance expiring within 30 days`);
+    if (cs?.expired) attention.push(`${n(cs.expired, "guarantee or insurance", "guarantees or insurances")} expired`);
+    if (cs?.expiring) attention.push(`${n(cs.expiring, "guarantee or insurance", "guarantees or insurances")} expiring within 30 days`);
 
     // Coordination: everything open on the project and who holds it (version 2).
     const mineItems = coordItems.filter((i) => i.projectId === p.id);
     const coordination = coordinationRag(mineItems);
-    if (coordination.late) attention.push(`${coordination.late} coordination item(s) late (worst ${coordination.worstDaysLate} days): queries, actions, drawing receipts`);
+    if (coordination.late) attention.push(`${n(coordination.late, "coordination item")} late (worst ${n(coordination.worstDaysLate, "day")}): queries, actions, drawing receipts`);
 
     rows.push({
       project: { id: p.id, code: p.code, name: p.name, status: p.status, clientName, startDate: p.startDate, plannedEndDate: p.plannedEndDate },

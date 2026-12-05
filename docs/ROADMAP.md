@@ -53,6 +53,15 @@ between design, site and office as the priority; version 1 is commit 6aa17e2, se
 - Search everything by number or words (Ctrl+K), "+ New" menu, avatars for owners, clean modern look
 - Phones: bottom tab bar (Today, Projects, ＋, Search, Me) with a create sheet
 
+**Version 3.1: UX after the leading construction platforms** ✅ built and tested (December 2026)
+
+- Project overview: progress drawn large (done vs plan, days behind, forecast finish) and "Your next step"
+- Health cards and "Needs attention" lines open the right tab; counts read in plain English ("1 RFI", "3 RFIs")
+- "How fast we respond": site query answer times, drawing receipts and actions on time, last 30 days (A-59)
+- "Latest on this project": who did what in the last two weeks
+- Today: one main button per role, four-number summary, long lists folded
+- Screens load on demand: the first download is about a third smaller, which helps on site mobile data
+
 **Deployment on EDGE's Windows Server** ✅ installer, Windows service, HTTPS, nightly backups, restore test,
 CSV import of EDGE's own data, temporary passwords with forced change
 

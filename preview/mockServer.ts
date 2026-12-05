@@ -800,6 +800,8 @@ function addProgress(a: Actor, projectId: string, b: { asOfDate: string; planned
   audit(a, "progress.updated", "project", projectId, projectId, { planned: pl, actual: ac });
 }
 type Rag = "red" | "amber" | "green" | "none";
+/** "1 RFI", "3 RFIs": counts in plain English. */
+const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const worstRag = (...r: Rag[]): Rag => (r.includes("red") ? "red" : r.includes("amber") ? "amber" : r.includes("green") ? "green" : "none");
 function overview(a: Actor) {
   need(a, "report.view");
@@ -833,9 +835,9 @@ function overview(a: Actor) {
       const toResubmit = mine.filter((x) => ["revise_resubmit", "rejected"].includes(x.s.status)), late = mine.filter((x) => x.st.lateForSite);
       apprRag = !mine.length ? "none" : late.length || maxOver > 7 ? "red" : overdue.length || toResubmit.length ? "amber" : "green";
       approvals = { total: mine.length, withConsultant: withC.length, overdue: overdue.length, maxOverdueDays: maxOver, toResubmit: toResubmit.length, lateForSite: late.length, approved: mine.filter((x) => x.s.status === "approved").length, rag: apprRag };
-      if (overdue.length) attention.push(`${overdue.length} submittal(s) overdue with the consultant (worst ${maxOver} days)`);
-      if (toResubmit.length) attention.push(`${toResubmit.length} submittal(s) to revise and resubmit`);
-      if (late.length) attention.push(`${late.length} submittal(s) not approved by the date site needs them`);
+      if (overdue.length) attention.push(`${n(overdue.length, "submittal")} overdue with the consultant (worst ${n(maxOver, "day")})`);
+      if (toResubmit.length) attention.push(`${n(toResubmit.length, "submittal")} to revise and resubmit`);
+      if (late.length) attention.push(`${n(late.length, "submittal")} not approved by the date site needs them`);
     }
     let rfis = null; let rfiRag: Rag = "none";
     if (can(a, "rfi.view")) {
@@ -844,8 +846,8 @@ function overview(a: Actor) {
       const blocking = overdue.filter((x) => x.r.blockedActivity), toClose = mine.filter((x) => x.r.status === "responded").length;
       rfiRag = !mine.length ? "green" : maxOver > 7 || blocking.length ? "red" : overdue.length ? "amber" : "green";
       rfis = { open: mine.length, withConsultant: withC.length, overdue: overdue.length, maxOverdueDays: maxOver, blocking: blocking.length, toClose, rag: rfiRag };
-      if (overdue.length) attention.push(`${overdue.length} RFI(s) overdue with the consultant (worst ${maxOver} days)${blocking.length ? `, ${blocking.length} holding up site work` : ""}`);
-      if (toClose) attention.push(`${toClose} answered RFI(s) to act on and close`);
+      if (overdue.length) attention.push(`${n(overdue.length, "RFI")} overdue with the consultant (worst ${n(maxOver, "day")})${blocking.length ? `, ${blocking.length} holding up site work` : ""}`);
+      if (toClose) attention.push(`${n(toClose, "answered RFI")} to act on and close`);
     }
     const pr = db.siteReports.filter((r) => r.projectId === p.id && r.reportDate >= since && ["submitted", "reviewed"].includes(r.status)).sort((x, y) => y.reportDate.localeCompare(x.reportDate));
     const lastDate = pr[0]?.reportDate ?? null;
@@ -857,24 +859,24 @@ function overview(a: Actor) {
     const siteRag: Rag = p.status !== "active" ? "none" : missing >= 3 ? "red" : missing > 0 || delays.length ? "amber" : "green";
     const safetyRag: Rag = !pr.length ? "none" : incidents > 0 ? "red" : "green";
     if (p.status === "active" && missing > 0) attention.push(lastDate ? `No site report since ${lastDate}` : "No site reports in the last 30 days");
-    if (delays.length) attention.push(`Work held up on ${delays.length} day(s) this week: ${causes.join(", ")}`);
-    if (incidents) attention.push(`${incidents} safety incident(s) in the last 30 days`);
+    if (delays.length) attention.push(`Work held up on ${n(delays.length, "day")} this week: ${causes.join(", ")}`);
+    if (incidents) attention.push(`${n(incidents, "safety incident")} in the last 30 days`);
     const latePos = db.pos.filter((o) => o.projectId === p.id && ["approved", "partially_received"].includes(o.status)).map((o) => o.promisedDate ?? o.requiredDate).filter((d): d is string => !!d && d < t);
     const worstLate = Math.max(0, ...latePos.map((d) => daysBetween(d, t)));
     const uncoveredSoon = db.mrs.filter((m) => m.projectId === p.id && m.status === "approved" && m.requiredDate <= addDays(t, 3)).flatMap((m) => m.lines).filter((l) => fulfilment(l.id).uncovered > 0).length;
     const supplyRag: Rag = worstLate > 7 ? "red" : latePos.length || uncoveredSoon ? "amber" : "green";
-    if (latePos.length) attention.push(`${latePos.length} late deliveries (worst ${worstLate} days)`);
-    if (uncoveredSoon) attention.push(`${uncoveredSoon} material request line(s) needed within 3 days and not covered`);
+    if (latePos.length) attention.push(`${n(latePos.length, "late delivery", "late deliveries")} (worst ${n(worstLate, "day")})`);
+    if (uncoveredSoon) attention.push(`${n(uncoveredSoon, "material request line")} needed within 3 days and not covered`);
     const showCost = can(a, "cost.view"), showContract = can(a, "contract.view");
     const cs = showContract ? contractSnapM(p.id) : null;
     const money = showCost || showContract ? {
       contractValue: cs?.contractValue ?? m2(p.contractValue), committed: showCost ? m2(sum(drillRows(p.id, "committed").map((r) => r.value))) : null,
       issuedCost: showCost ? m2(sum(drillRows(p.id, "issued").map((r) => r.value))) : null, workDone: cs?.boqStatus === "confirmed" ? cs.workDone : null,
       workDonePct: cs?.boqStatus === "confirmed" ? cs.workDonePct : null, boqStatus: cs?.boqStatus ?? null, notTracked: ["certified", "paid", "variations", "retention"] } : null;
-    if (cs?.expired) attention.push(`${cs.expired} guarantee/insurance expired`);
-    if (cs?.expiring) attention.push(`${cs.expiring} guarantee/insurance expiring within 30 days`);
+    if (cs?.expired) attention.push(`${n(cs.expired, "guarantee or insurance", "guarantees or insurances")} expired`);
+    if (cs?.expiring) attention.push(`${n(cs.expiring, "guarantee or insurance", "guarantees or insurances")} expiring within 30 days`);
     const coordination = coordinationRagM(openItemsM(a, p.id));
-    if (coordination.late) attention.push(`${coordination.late} coordination item(s) late (worst ${coordination.worstDaysLate} days): queries, actions, drawing receipts`);
+    if (coordination.late) attention.push(`${n(coordination.late, "coordination item")} late (worst ${n(coordination.worstDaysLate, "day")}): queries, actions, drawing receipts`);
     return { project: { id: p.id, code: p.code, name: p.name, status: p.status, clientName: p.clientName, startDate: p.startDate, plannedEndDate: p.plannedEndDate },
       overall: worstRag(progRag, apprRag, rfiRag, siteRag, safetyRag, supplyRag, coordination.rag), programme, approvals, rfis, coordination,
       site: { lastReportDate: lastDate, missingWorkdays: missing, headcount, delayDays: delays.length, delayCauses: causes, rag: siteRag },
@@ -1599,8 +1601,8 @@ function contractSnapM(projectId: string) {
 interface MFile { id: string; projectId: string; name: string; mime: string; sizeBytes: number; url: string; uploadedAt: string }
 interface MDist { id: string; revisionId: string; userId: string | null; companyId: string | null; contactName: string | null; dueDate: string; sentAt: string; ackAt: string | null; ackBy: string | null; ackNote: string | null }
 interface MQuery { id: string; number: string; projectId: string; discipline: string; subject: string; question: string; location: string | null; blockedActivity: string | null; priority: "normal" | "urgent";
-  assigneeUserId: string | null; assigneeCompanyId: string | null; dueDate: string; status: string; answer: string | null; answeredBy: string | null; answeredAt: string | null; rfiId: string | null; raisedBy: string; createdAt: string; version: number }
-interface MMeeting { id: string; number: string; projectId: string; type: string; title: string; meetingDate: string; location: string | null; attendees: string | null; minutes: string; nextMeetingDate: string | null; status: string; issuedAt: string | null; createdBy: string; version: number }
+  assigneeUserId: string | null; assigneeCompanyId: string | null; dueDate: string; status: string; answer: string | null; answeredBy: string | null; answeredAt: string | null; rfiId: string | null; raisedBy: string; createdAt: string; closedAt?: string | null; version: number }
+interface MMeeting { id: string; number: string; projectId: string; type: string; title: string; meetingDate: string; location: string | null; attendees: string | null; minutes: string; nextMeetingDate: string | null; status: string; issuedAt: string | null; issuedBy?: string | null; createdBy: string; version: number }
 interface MAction { id: string; number: string; projectId: string; meetingId: string | null; title: string; details: string | null; ownerUserId: string | null; ownerCompanyId: string | null; dueDate: string; priority: "normal" | "urgent";
   status: string; closeNote: string | null; closedAt: string | null; closedBy: string | null; createdBy: string; version: number }
 const v2 = { files: [] as MFile[], links: [] as { fileId: string; type: string; entityId: string }[], dist: [] as MDist[], queries: [] as MQuery[],
@@ -1683,7 +1685,7 @@ const queryState = (q: MQuery) => ({ waitingOn: q.status === "open" ? "assignee"
 const queryOut = (q: MQuery) => ({ ...q, projectCode: project(q.projectId).code, raisedByName: userName(q.raisedBy), assigneeName: userName(q.assigneeUserId) ?? companyName(q.assigneeCompanyId),
   answeredByName: userName(q.answeredBy), rfiNumber: db.rfis.find((r) => r.id === q.rfiId)?.number ?? null, ...queryState(q), late: queryState(q).daysLate > 0 });
 const qEvent = (a: Actor, q: MQuery, from: string | null, to: string, note: string | null = null) => v2.qEvents.push({ id: v2.qEvents.length + 1, queryId: q.id, fromStatus: from, toStatus: to, note, userId: a.user.id, at: nowIso() });
-function moveQ(a: Actor, q: MQuery, to: string, set: Partial<MQuery>, note: string | null = null) { const from = q.status; Object.assign(q, set, { status: to, version: q.version + 1 }); qEvent(a, q, from, to, note); audit(a, `query.${to}`, "site_query", q.id, q.projectId, { number: q.number }); return queryOut(q); }
+function moveQ(a: Actor, q: MQuery, to: string, set: Partial<MQuery>, note: string | null = null) { const from = q.status; Object.assign(q, set, { status: to, version: q.version + 1 }, to === "closed" ? { closedAt: nowIso() } : {}); qEvent(a, q, from, to, note); audit(a, `query.${to}`, "site_query", q.id, q.projectId, { number: q.number }); return queryOut(q); }
 function createQueryM(a: Actor, b: { projectId: string; discipline: string; subject: string; question: string; location?: string | null; blockedActivity?: string | null; priority?: "normal" | "urgent"; assigneeUserId?: string | null; assigneeCompanyId?: string | null; dueDate?: string | null; fileIds?: string[] }) {
   need(a, "query.raise"); needProject(a, b.projectId, "Project");
   if (!b.subject?.trim() || !b.question?.trim()) throw rule("REQUIRED", "Enter the subject and the question.");
@@ -1814,7 +1816,7 @@ function issueMeetingM(a: Actor, id: string) {
   const m = byId(v2.meetings, id, "Meeting"); needProject(a, m.projectId, "Meeting");
   if (m.status === "issued") throw rule("ISSUED", "Already issued.");
   if (!m.minutes.trim()) throw rule("REQUIRED", "Write the minutes before issuing them.");
-  Object.assign(m, { status: "issued", issuedAt: nowIso(), version: m.version + 1 }); audit(a, "meeting.issued", "meeting", m.id, m.projectId, { number: m.number });
+  Object.assign(m, { status: "issued", issuedAt: nowIso(), issuedBy: a.user.id, version: m.version + 1 }); audit(a, "meeting.issued", "meeting", m.id, m.projectId, { number: m.number });
   return { ok: true };
 }
 route("GET", "/api/meetings", (a, _p, qs) => {
@@ -1840,6 +1842,44 @@ route("PUT", "/api/meetings/:id", (a, p, _q, b) => {
   return m;
 });
 route("POST", "/api/meetings/:id/issue", (a, p) => issueMeetingM(a, p.id));
+
+// version 3.1: project pulse (stand-in for server/services/pulse.ts)
+route("GET", "/api/projects/:projectId/pulse", (a, p) => {
+  need(a, "project.view"); needProject(a, p.projectId, "Project");
+  const t = today(), pid = p.projectId, since = `${addDays(t, -30)}T00:00:00+04:00`, feedSince = `${addDays(t, -14)}T00:00:00+04:00`;
+  const after = (x: string | null | undefined, s: string) => !!x && Date.parse(x) >= Date.parse(s);
+  const dayOf = (x: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dubai" }).format(new Date(x));
+  const pct = (n: number, d: number) => (d ? Math.round((n / d) * 100) : null);
+  const avg = (xs: number[]) => (xs.length ? Math.round((xs.reduce((x, y) => x + y, 0) / xs.length) * 10) / 10 : null);
+  const answered = v2.queries.filter((q) => q.projectId === pid && after(q.answeredAt, since));
+  const revOf = (id: string) => db.dRevs.find((r) => r.id === id)!, drawingOf = (revId: string) => db.drawings.find((d) => d.id === revOf(revId).drawingId)!;
+  const dist = v2.dist.filter((x) => drawingOf(x.revisionId).projectId === pid && after(x.sentAt, since)), conf = dist.filter((x) => x.ackAt);
+  const done = v2.actions.filter((x) => x.projectId === pid && x.status === "done" && after(x.closedAt, since)), open = v2.actions.filter((x) => x.projectId === pid && x.status === "open");
+  const feed: { at: string; who: string; verb: string; number: string; title: string; path: string; kind: string }[] = [];
+  for (const q of v2.queries.filter((x) => x.projectId === pid)) {
+    const base = { number: q.number, title: q.subject, path: `/queries/${q.id}`, kind: "query" };
+    if (after(q.createdAt, feedSince)) feed.push({ ...base, at: q.createdAt, who: userName(q.raisedBy) ?? "", verb: q.priority === "urgent" ? "raised an urgent site query" : "raised a site query" });
+    if (after(q.answeredAt, feedSince)) feed.push({ ...base, at: q.answeredAt!, who: userName(q.answeredBy) ?? "", verb: "answered" });
+    if (q.status === "closed" && after(q.closedAt, feedSince)) feed.push({ ...base, at: q.closedAt!, who: userName(q.raisedBy) ?? "", verb: "closed" });
+  }
+  const sends = new Map<string, { at: string; n: number; revId: string }>();
+  for (const x of v2.dist.filter((y) => drawingOf(y.revisionId).projectId === pid)) {
+    const d = drawingOf(x.revisionId), label = `${d.number} rev ${revOf(x.revisionId).revision}`;
+    if (after(x.sentAt, feedSince)) { const k = `${x.revisionId}:${dayOf(x.sentAt)}`; const s0 = sends.get(k) ?? { at: x.sentAt, n: 0, revId: x.revisionId }; s0.n++; sends.set(k, s0); }
+    if (after(x.ackAt, feedSince)) feed.push({ at: x.ackAt!, who: x.companyId ? `${userName(x.ackBy) ?? ""} for ${companyName(x.companyId) ?? "a company"}` : userName(x.ackBy) ?? "", verb: "confirmed receipt of", number: label, title: d.title, path: `/drawings/${d.id}`, kind: "drawing" });
+  }
+  for (const s0 of sends.values()) { const d = drawingOf(s0.revId); const by = db.audit.slice().reverse().find((r) => r.action === "drawing.distributed" && r.entityId === d.id); feed.push({ at: s0.at, who: userName(by?.userId ?? null) ?? "", verb: `sent to ${s0.n} ${s0.n === 1 ? "recipient" : "recipients"}`, number: `${d.number} rev ${revOf(s0.revId).revision}`, title: d.title, path: `/drawings/${d.id}`, kind: "drawing" }); }
+  for (const x of v2.actions.filter((y) => y.projectId === pid && y.status === "done" && after(y.closedAt, feedSince))) feed.push({ at: x.closedAt!, who: userName(x.closedBy) ?? "", verb: "completed", number: x.number, title: x.title, path: `/actions/${x.id}`, kind: "action" });
+  for (const m of v2.meetings.filter((y) => y.projectId === pid && y.status === "issued" && after(y.issuedAt, feedSince))) feed.push({ at: m.issuedAt!, who: userName(m.issuedBy ?? m.createdBy) ?? "", verb: "issued minutes", number: m.number, title: m.title, path: `/meetings/${m.id}`, kind: "meeting" });
+  for (const r of db.siteReports.filter((y) => y.projectId === pid && after(y.submittedAt, feedSince))) feed.push({ at: r.submittedAt!, who: userName(r.createdBy) ?? "", verb: "submitted the daily report for", number: r.reportDate, title: r.workDone.split("\n")[0].slice(0, 120), path: `/site-reports/${r.id}`, kind: "site_report" });
+  return {
+    today: t, windowDays: 30,
+    queries: { answered: answered.length, avgWorkdays: avg(answered.map((q) => workdaysBetween(dayOf(q.createdAt), dayOf(q.answeredAt!)))), onTimePct: pct(answered.filter((q) => dayOf(q.answeredAt!) <= q.dueDate).length, answered.length), targetWorkdays: { urgent: 1, normal: 3 } },
+    drawings: { sent: dist.length, confirmed: conf.length, waiting: dist.length - conf.length, onTimePct: pct(conf.filter((x) => dayOf(x.ackAt!) <= x.dueDate).length, conf.length), targetWorkdays: 2 },
+    actions: { closed: done.length, onTimePct: pct(done.filter((x) => dayOf(x.closedAt!) <= x.dueDate).length, done.length), open: open.length, late: open.filter((x) => x.dueDate < t).length },
+    activity: feed.sort((x, y) => y.at.localeCompare(x.at)).slice(0, 12),
+  };
+});
 
 // the coordination board
 type MItem = { kind: string; id: string; number: string; title: string; projectId: string; projectCode: string; owner: { kind: string; id: string | null; name: string; phone?: string | null }; dueDate: string | null; daysLate: number; priority: string; path: string; blocking: string | null };
@@ -2089,6 +2129,7 @@ export function seed() {
   const daily = (author: Actor, reviewer: Actor | null, projectId: string, siteId: string, date: string, workDone: string, manpower: { trade: string; companyId?: string; headcount: number }[], extra: Partial<ReportIn> = {}) => {
     const r = createReport(author, { projectId, siteId, reportDate: date, weather: "Clear, 33–36 °C", workDone, manpower, ...extra });
     submitReport(author, r.id);
+    db.siteReports.find((x) => x.id === r.id)!.submittedAt = `${date}T14:30:00.000Z`; // demo: sent that evening
     if (reviewer) reviewReport(reviewer, r.id, "accept");
   };
   for (const [i, d] of workdays.entries()) {
@@ -2177,6 +2218,8 @@ export function seed() {
     const owners = x.to.map(ownerOf);
     distributeM(by, revId, { userIds: owners.filter((o) => o.userId).map((o) => o.userId!), companies: owners.filter((o) => o.companyId).map((o) => ({ companyId: o.companyId!, contactName: "Site engineer" })), dueDate: addDays(t, x.issuedDay + 2) });
     for (const who of x.confirmed) ackM(actorByEmail(who), v2.dist.find((d) => d.revisionId === revId && d.userId === ownerOf(who).userId)!.id, null);
+    // demo timeline: sent on the issue day, confirmed the next morning
+    for (const d of v2.dist.filter((y) => y.revisionId === revId)) Object.assign(d, { sentAt: `${addDays(t, x.issuedDay)}T07:00:00.000Z`, ...(d.ackAt ? { ackAt: `${addDays(t, Math.min(0, x.issuedDay + 1))}T05:20:00.000Z` } : {}) });
   }
   for (const q of DEMO_QUERIES) {
     const by = actorByEmail(q.by), pid = pidOf(q.project), o = ownerOf(q.to);
@@ -2186,12 +2229,17 @@ export function seed() {
     Object.assign(v2.queries.find((x) => x.id === created.id)!, { dueDate: addDays(t, q.dueDay), createdAt: `${addDays(t, q.raisedDay)}T05:30:00.000Z` });
     if (q.answer) answerQueryM(actorByEmail(q.answer.by), created.id, { answer: q.answer.text });
     if (q.closed) closeQueryM(by, created.id);
+    if (q.answer) Object.assign(v2.queries.find((x) => x.id === created.id)!, { answeredAt: `${addDays(t, q.answer.day)}T09:15:00.000Z`, ...(q.closed ? { closedAt: `${addDays(t, q.closed.day)}T06:40:00.000Z` } : {}) });
   }
   for (const m of DEMO_MEETINGS) {
     const by = actorByEmail(m.by);
     const created = createMeetingM(by, { projectId: pidOf(m.project), type: m.type, title: m.title, meetingDate: addDays(t, m.day), attendees: m.attendees, minutes: m.minutes,
       actions: m.actions.map((x) => { const o = ownerOf(x.owner); return { title: x.title, ownerUserId: o.userId, ownerCompanyId: o.companyId, dueDate: addDays(t, x.dueDay), priority: x.priority ?? "normal" }; }) });
-    if (m.issued) issueMeetingM(by, created.id);
-    for (const x of m.actions.filter((y) => y.done)) completeActionM(actorByEmail(x.done!.by), v2.actions.find((y) => y.title === x.title)!.id, { note: x.done!.note ?? null });
+    if (m.issued) { issueMeetingM(by, created.id); v2.meetings.find((y) => y.id === created.id)!.issuedAt = `${addDays(t, m.day)}T13:00:00.000Z`; }
+    for (const x of m.actions.filter((y) => y.done)) {
+      const row = v2.actions.find((y) => y.title === x.title)!;
+      completeActionM(actorByEmail(x.done!.by), row.id, { note: x.done!.note ?? null });
+      row.closedAt = `${addDays(t, x.done!.day)}T11:00:00.000Z`;
+    }
   }
 }

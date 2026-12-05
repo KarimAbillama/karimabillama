@@ -269,7 +269,7 @@ A3,Tiling L1-L3,FIN,${d(10)},${d(49)},Task Dependent
     const row = o.projects.find((x) => x.project.id === fx.projA.id)!;
     expect(row.programme).toMatchObject({ source: "baseline", plannedPct: "38.75", actualPct: "30.00", daysAheadBehind: -7, rag: "amber" });
     expect(row.money).toMatchObject({ contractValue: "550000.00", workDone: "111000.00" });
-    expect(row.attention).toEqual(expect.arrayContaining([expect.stringMatching(/guarantee\/insurance expiring/)]));
+    expect(row.attention).toEqual(expect.arrayContaining([expect.stringMatching(/guarantees? or insurances? expiring/)]));
   });
 
   it("keeps history, skips unchanged rows, refuses back-dating and carries progress to a new baseline", async () => {

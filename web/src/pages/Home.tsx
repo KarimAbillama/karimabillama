@@ -1,6 +1,7 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useApi } from "../api";
-import { Card, Empty, ErrorBox, Loading, Page, fmtDate, useApp } from "../ui";
+import { Card, Empty, ErrorBox, Loading, Page, addDays, fmtDate, todayDubai, useApp } from "../ui";
 import { ItemList, type OpenItem } from "../coord";
 
 interface Action { kind: string; title: string; detail: string; due: string | null; overdue: boolean; owner: string | null; link: string; projectCode: string | null }
@@ -21,25 +22,37 @@ export function Home() {
   const mine = useApi<OpenItem[]>("/api/my-items");
   const myItems = (mine.data ?? []).filter((i) => !project || i.projectId === project.id);
   const late = myItems.filter((i) => i.daysLate > 0).length;
+  const weekEnd = addDays(todayDubai(), 7);
+  const dueSoon = myItems.filter((i) => i.daysLate === 0 && i.dueDate && i.dueDate <= weekEnd).length;
+  const [showAll, setShowAll] = useState(false);
+  const shown = showAll ? actions : actions.slice(0, 5);
+  // One clear first step for each role; everything else is under "+ New".
+  const starts = [
+    { label: "Ask a site query", to: "/queries/new", show: can("query.raise") },
+    { label: "Write today's report", to: "/site-reports/new", show: can("sitereport.create") },
+    { label: "New RFI", to: "/rfis/new", show: can("rfi.create") },
+    { label: "New material request", to: "/material-requests/new", show: can("mr.create") },
+    { label: "Issue stock", to: "/issues/new", show: can("stock.issue") },
+    { label: "New transfer", to: "/transfers/new", show: can("stock.transfer") },
+  ].filter((x) => x.show);
   return (
     <Page title={`Good ${greeting()}, ${me.fullName.split(" ")[0] === "Demo" ? me.fullName.replace(/^Demo /, "") : me.fullName.split(" ")[0]}`}
       subtitle={<>{data?.today ? new Date(`${data.today}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) : "…"}{late ? <> · <span className="late-text">{late} late item{late > 1 ? "s" : ""} need you</span></> : myItems.length ? ` · ${myItems.length} item${myItems.length > 1 ? "s" : ""} waiting on you` : " · you're all caught up"}</>}
-      actions={<>
-        {can("query.raise") && <Link className="btn primary" to="/queries/new">Ask a site query</Link>}
-        {can("sitereport.create") && <Link className="btn secondary" to="/site-reports/new">Write today's report</Link>}
-        {can("rfi.create") && <Link className="btn secondary" to="/rfis/new">New RFI</Link>}
-        {can("mr.create") && <Link className="btn secondary" to="/material-requests/new">New material request</Link>}
-        {can("stock.issue") && <Link className="btn secondary" to="/issues/new">Issue stock</Link>}
-        {can("stock.transfer") && <Link className="btn secondary" to="/transfers/new">New transfer</Link>}
-      </>}>
+      actions={<>{starts.slice(0, 2).map((a, i) => <Link key={a.to} className={`btn ${i === 0 ? "primary" : "secondary"}`} to={a.to}>{a.label}</Link>)}</>}>
       <ErrorBox error={error} />
+      <div className="today-stats">
+        <div><b>{myItems.length}</b><span>waiting on you</span></div>
+        <div className={late ? "is-late" : ""}><b>{late}</b><span>late</span></div>
+        <div><b>{dueSoon}</b><span>due this week</span></div>
+        <div><b>{actions.length}</b><span>to watch</span></div>
+      </div>
       <Card title={<>Waiting on you <span className="badge grey">{myItems.length}</span>{late ? <span className="badge red">{late} late</span> : null}</>} actions={<Link className="btn secondary small" to="/drawings/current">Current drawings</Link>}>
         {mine.loading && !mine.data ? <Loading /> : <ItemList items={myItems} showOwner={false} empty="Nothing is waiting on you: no queries, actions or drawings to confirm." />}
       </Card>
-      <Card title={<>Also needs attention <span className="badge grey">{actions.length}</span></>}>
+      <Card title={<>Also worth watching <span className="badge grey">{actions.length}</span></>}>
         {loading ? <Loading /> : actions.length === 0 ? <Empty>Nothing needs your attention right now.</Empty> : (
           <ul className="action-list">
-            {actions.map((a, i) => (
+            {shown.map((a, i) => (
               <li key={i} className={a.overdue ? "overdue" : ""}>
                 <Link to={a.link}>
                   <div className="action-main">
@@ -55,6 +68,7 @@ export function Home() {
             ))}
           </ul>
         )}
+        {actions.length > 5 && <button type="button" className="btn ghost small show-more" onClick={() => setShowAll((x) => !x)}>{showAll ? "Show fewer" : `Show all ${actions.length}`}</button>}
       </Card>
       <Card title="Your projects" actions={<Link className="btn ghost small" to="/projects">All projects →</Link>}>
         <div className="grid cards">

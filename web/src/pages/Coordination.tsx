@@ -4,7 +4,7 @@ import { useApi } from "../api";
 import { Card, Empty, ErrorBox, Loading, Page, useApp } from "../ui";
 import { ItemList, WhatsAppButton, type OpenItem } from "../coord";
 import { Avatar } from "../shell";
-import { ProjectPicker, usePageProject } from "./Contract";
+import { ProjectPicker, usePageProject } from "../projectPicker";
 
 interface Board { totals: { open: number; late: number; blocking: number }; groups: { owner: OpenItem["owner"]; items: OpenItem[]; late: number; worst: number }[] }
 const KIND_OF_OWNER: Record<string, string> = { user: "EDGE", company: "Subcontractor / company", consultant: "Consultant", edge: "EDGE team" };

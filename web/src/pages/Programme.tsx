@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { get, post, useApi, type ApiError } from "../api";
 import { Card, Empty, ErrorBox, Field, Loading, Page, fmtDate, todayDubai, useApp } from "../ui";
 import { readTextFile } from "../files";
-import { ProjectPicker, usePageProject } from "./Contract";
+import { ProjectPicker, usePageProject } from "../projectPicker";
 
 interface Activity {
   id: string; code: string; name: string; wbsCode: string | null; wbsName: string | null; plannedStart: string; plannedFinish: string; durationDays: number; isMilestone: boolean;
