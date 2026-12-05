@@ -232,3 +232,17 @@ describe("data checks", () => {
     await expect(db.update(actions).set({ ownerUserId: null }).where(eq(actions.id, a.id))).rejects.toThrow();
   });
 });
+
+describe("search (version 3 interface)", () => {
+  it("finds documents by number or words, only in the person's projects and permissions", async () => {
+    const { search } = await import("../server/services/search.js");
+    const pm = await search(db, fx.actors.pmA, "duct");
+    expect(pm.map((h) => h.kind)).toEqual(expect.arrayContaining(["site_query"]));
+    expect(pm.every((h) => h.projectCode === "T-A")).toBe(true);
+    expect((await search(db, fx.actors.pmA, "SQ-")).length).toBeGreaterThan(0);
+    expect(await search(db, fx.actors.engineerB, "duct")).toEqual([]);
+    expect(await search(db, fx.actors.pmA, "d")).toEqual([]);
+    expect((await search(db, fx.actors.foremanA, "Tile layout")).some((h) => h.kind === "rfi")).toBe(true);
+    expect((await search(db, fx.actors.storeA, "Tile layout")).some((h) => h.kind === "rfi")).toBe(false);
+  });
+});

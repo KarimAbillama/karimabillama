@@ -55,6 +55,16 @@ async function session(email: string, viewport = { width: 1366, height: 900 }) {
 /** The input/select inside a form field whose visible label is exactly `label`. */
 const field = (page: Page, label: string) => page.locator(`label.field:has(> span:text-is("${label}"))`).locator("input, select, textarea").first();
 const selectProject = (page: Page) => page.getByLabel("Project").first().selectOption({ label: "DEMO-101 — Marina Residential Tower — Interior Fit-out (Demo)" });
+/** Version 3 navigation: Projects → the Marina project → a tab (and a sub-tab). Works on PC (sidebar) and phone (tab bar). */
+async function openProject(page: Page, tab?: string, sub?: string) {
+  const viaSide = await page.locator(".side").isVisible();
+  await (viaSide ? page.locator(".side").getByRole("link", { name: "Projects", exact: true }) : page.locator(".tabbar").getByRole("link", { name: "Projects" })).click();
+  await page.locator(".project-tile", { hasText: "DEMO-101" }).click();
+  await page.locator(".ws-tabs").waitFor();
+  if (tab) await page.locator(".ws-tabs").getByRole("link", { name: tab, exact: true }).click();
+  if (sub) await page.locator(".ws-subtabs").getByRole("link", { name: sub, exact: true }).click();
+  await page.locator(".ws-body h1").first().waitFor();
+}
 
 try {
   let mrUrl = "";
@@ -63,8 +73,8 @@ try {
   await step("site engineer raises and submits a material request", async () => {
     const { page, close } = await session("engineer.marina@demo.edge.test");
     await page.screenshot({ path: `${SHOTS}/01-home-site-engineer.png`, fullPage: true });
-    await selectProject(page);
     await page.getByRole("link", { name: "New material request" }).click();
+    await selectProject(page);
     await page.getByLabel("Purpose / work description").fill("E2E: Level 15 partitions");
     await page.getByLabel("Item", { exact: true }).selectOption({ label: "GYP-BRD-125 — Gypsum board 12.5 mm, 1200×2400, standard (pcs)" });
     await page.getByLabel(/^Qty/).fill("10");
@@ -87,7 +97,7 @@ try {
 
   await step("site engineer cannot see supplier prices", async () => {
     const { page, close } = await session("engineer.marina@demo.edge.test");
-    await page.getByRole("link", { name: "Purchase orders" }).click();
+    await openProject(page, "Materials", "Orders");
     await page.getByRole("link", { name: "PO-2026-00001" }).click();
     await page.getByText("Prices are hidden for your role.").waitFor();
     await close();
@@ -175,7 +185,7 @@ try {
 
   await step("the document controller resubmits the mock-up and records the consultant's approval", async () => {
     const { page, close } = await session("dc@demo.edge.test");
-    await page.getByRole("link", { name: "Submittals & mock-ups" }).click();
+    await openProject(page, "Submittals");
     await page.getByRole("link", { name: "SUB-2026-00004" }).click();
     await page.getByRole("button", { name: /Resubmit as revision 1/ }).click();
     await field(page, "Transmittal no.").fill("TR-104");
@@ -260,8 +270,7 @@ try {
 
   await step("the site engineer updates activity progress against the P6 baseline", async () => {
     const { page, close } = await session("engineer.marina@demo.edge.test");
-    await page.getByRole("link", { name: "Programme & progress" }).click();
-    await selectProject(page);
+    await openProject(page, "Programme");
     await page.getByText("S-curve: planned vs actual").waitFor();
     await page.screenshot({ path: `${SHOTS}/15-programme.png`, fullPage: true });
     await page.getByRole("button", { name: "Update progress" }).click();
@@ -278,8 +287,7 @@ try {
 
   await step("site measures BOQ quantities without seeing rates; the QS sees the value and confirms a draft BOQ", async () => {
     const se = await session("engineer.marina@demo.edge.test");
-    await se.page.getByRole("link", { name: "BOQ & measurement" }).click();
-    await selectProject(se.page);
+    await openProject(se.page, "Money");
     await se.page.getByText("Rates and amounts are hidden for your role.").waitFor();
     await se.page.getByRole("button", { name: "Record quantities done" }).click();
     await se.page.getByLabel("Quantity to date 2.01").fill("15200");
@@ -288,8 +296,7 @@ try {
     await se.close();
 
     const qs = await session("qs@demo.edge.test");
-    await qs.page.getByRole("link", { name: "BOQ & measurement" }).click();
-    await selectProject(qs.page);
+    await openProject(qs.page, "Money", "BOQ & measurement");
     await qs.page.getByText("Work done to date").waitFor();
     await qs.page.screenshot({ path: `${SHOTS}/17-boq.png`, fullPage: true });
     await qs.page.getByRole("link", { name: "Contract", exact: true }).first().click();
@@ -305,8 +312,7 @@ try {
     const se = await session("engineer.marina@demo.edge.test", { width: 390, height: 844 });
     await se.page.getByText(/Waiting on you/).waitFor();
     await se.page.screenshot({ path: `${SHOTS}/19-my-day-phone.png`, fullPage: true });
-    await se.page.locator("main").getByRole("link", { name: "Current drawings" }).click();
-    await selectProject(se.page);
+    await openProject(se.page, "Drawings");
     await se.page.getByRole("button", { name: /I received it/ }).first().click();
     await se.page.getByText("you confirmed").first().waitFor();
     await se.page.screenshot({ path: `${SHOTS}/20-current-drawings-phone.png`, fullPage: true });
@@ -340,8 +346,7 @@ try {
     await page.getByRole("button", { name: "Save draft" }).click();
     await page.getByRole("button", { name: "Issue minutes" }).click();
     await page.getByText(/\(locked\)/).waitFor();
-    await page.getByRole("link", { name: "Coordination board" }).click();
-    await selectProject(page);
+    await openProject(page);
     await page.getByText("Late and holding up site work").waitFor();
     await page.getByText("Update the RCP for level 6").waitFor();
     await page.screenshot({ path: `${SHOTS}/22-coordination-board.png`, fullPage: true });

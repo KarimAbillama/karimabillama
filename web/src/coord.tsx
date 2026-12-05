@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, get } from "./api";
 import { fmtDate, useApp } from "./ui";
+import { Avatar } from "./shell";
 
 export interface StoredFile { id: string; name: string; mime: string; sizeBytes: number }
 export interface Person { id: string; fullName: string; jobTitle: string | null; phone: string | null }
@@ -122,20 +123,23 @@ export function LateBadge({ daysLate, dueDate }: { daysLate: number; dueDate: st
 }
 
 export function ItemList({ items, showOwner = true, empty }: { items: OpenItem[]; showOwner?: boolean; empty: ReactNode }) {
-  if (!items.length) return <div className="empty">{empty}</div>;
+  if (!items.length) return <div className="empty empty-ok">{empty}</div>;
   return (
-    <ul className="action-list">
+    <ul className="action-list item-list">
       {items.map((i) => (
         <li key={`${i.kind}-${i.id}`} className={i.daysLate > 0 ? "overdue" : ""}>
           <Link to={i.path}>
-            <div className="action-main">
-              <span className="kind">{ITEM_LABEL[i.kind]}</span><span className="tag">{i.projectCode}</span>
-              <strong>{i.number}</strong> {i.title}
-              {i.priority === "urgent" && <span className="badge red">urgent</span>}
+            <div className="il-main">
+              <div className="action-main">
+                <span className="kind">{ITEM_LABEL[i.kind]}</span><span className="tag">{i.projectCode}</span>
+                {i.priority === "urgent" && <span className="badge red">urgent</span>}
+              </div>
+              <div className="il-title"><strong>{i.number}</strong> <span>{i.title}</span></div>
+              {i.blocking && <div className="muted small">Holding up: {i.blocking}</div>}
             </div>
-            <div className="action-sub muted">
-              {showOwner && <>With: {i.owner.name || "—"} · </>}<LateBadge daysLate={i.daysLate} dueDate={i.dueDate} />
-              {i.blocking && <> · holding up: {i.blocking}</>}
+            <div className="il-side">
+              <LateBadge daysLate={i.daysLate} dueDate={i.dueDate} />
+              {showOwner && i.owner.name && <span className="il-owner" title={i.owner.name}><Avatar name={i.owner.name} size={24} /><span>{i.owner.name.replace(/\s*\(Demo\)/, "")}</span></span>}
             </div>
           </Link>
         </li>

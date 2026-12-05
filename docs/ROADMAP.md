@@ -46,6 +46,13 @@ between design, site and office as the priority; version 1 is commit 6aa17e2, se
 - Email alerts and morning summary through EDGE's mail server; WhatsApp share links; two-step sign-in
 - Ubuntu Server installer alongside the Windows one; backups include stored files
 
+**Version 3: new interface** ✅ built and tested (December 2026, after EDGE found the interface too complicated)
+
+- Project-first: Today, Projects, one workspace per project with tabs (Overview, Drawings, Queries & RFIs,
+  Submittals, Meetings, Programme, Site diary, Materials, Money), shown per role
+- Search everything by number or words (Ctrl+K), "+ New" menu, avatars for owners, clean modern look
+- Phones: bottom tab bar (Today, Projects, ＋, Search, Me) with a create sheet
+
 **Deployment on EDGE's Windows Server** ✅ installer, Windows service, HTTPS, nightly backups, restore test,
 CSV import of EDGE's own data, temporary passwords with forced change
 

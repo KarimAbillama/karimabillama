@@ -22,7 +22,8 @@ export function Home() {
   const myItems = (mine.data ?? []).filter((i) => !project || i.projectId === project.id);
   const late = myItems.filter((i) => i.daysLate > 0).length;
   return (
-    <Page title={`Good day, ${me.fullName.split(" ")[0] === "Demo" ? me.fullName : me.fullName.split(" ")[0]}`} subtitle={`Today in Dubai: ${data?.today ?? "…"}${project ? ` · Filtered to ${project.code}` : ""}`}
+    <Page title={`Good ${greeting()}, ${me.fullName.split(" ")[0] === "Demo" ? me.fullName.replace(/^Demo /, "") : me.fullName.split(" ")[0]}`}
+      subtitle={<>{data?.today ? new Date(`${data.today}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) : "…"}{late ? <> · <span className="late-text">{late} late item{late > 1 ? "s" : ""} need you</span></> : myItems.length ? ` · ${myItems.length} item${myItems.length > 1 ? "s" : ""} waiting on you` : " · you're all caught up"}</>}
       actions={<>
         {can("query.raise") && <Link className="btn primary" to="/queries/new">Ask a site query</Link>}
         {can("sitereport.create") && <Link className="btn secondary" to="/site-reports/new">Write today's report</Link>}
@@ -32,10 +33,10 @@ export function Home() {
         {can("stock.transfer") && <Link className="btn secondary" to="/transfers/new">New transfer</Link>}
       </>}>
       <ErrorBox error={error} />
-      <Card title={<>Waiting on you ({myItems.length}){late ? <span className="badge red">{late} late</span> : null}</>} actions={<Link className="btn secondary small" to="/drawings/current">Current drawings</Link>}>
+      <Card title={<>Waiting on you <span className="badge grey">{myItems.length}</span>{late ? <span className="badge red">{late} late</span> : null}</>} actions={<Link className="btn secondary small" to="/drawings/current">Current drawings</Link>}>
         {mine.loading && !mine.data ? <Loading /> : <ItemList items={myItems} showOwner={false} empty="Nothing is waiting on you: no queries, actions or drawings to confirm." />}
       </Card>
-      <Card title={`Needs attention (${actions.length})`}>
+      <Card title={<>Also needs attention <span className="badge grey">{actions.length}</span></>}>
         {loading ? <Loading /> : actions.length === 0 ? <Empty>Nothing needs your attention right now.</Empty> : (
           <ul className="action-list">
             {actions.map((a, i) => (
@@ -55,11 +56,11 @@ export function Home() {
           </ul>
         )}
       </Card>
-      <Card title="My projects">
+      <Card title="Your projects" actions={<Link className="btn ghost small" to="/projects">All projects →</Link>}>
         <div className="grid cards">
           {(data?.projects ?? []).map((p) => (
-            <Link key={p.id} to={`/site-reports?project=${p.id}`} className="project-card">
-              <div className="tag">{p.code}</div>
+            <Link key={p.id} to={`/p/${p.id}`} className="project-card">
+              <div><span className="tag">{p.code}</span></div>
               <div>{p.name}</div>
               <div className="muted small">{p.status}</div>
             </Link>
@@ -69,3 +70,8 @@ export function Home() {
     </Page>
   );
 }
+
+const greeting = () => {
+  const h = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Dubai", hour: "2-digit", hour12: false }).format(new Date()));
+  return h < 12 ? "morning" : h < 17 ? "afternoon" : "evening";
+};

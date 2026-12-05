@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 import { get, post, ApiError } from "./api";
 import type { Me, Reference } from "./types";
 import { AppContext, ErrorBox, Loading, useApp } from "./ui";
@@ -21,6 +21,8 @@ import { CoordinationBoard } from "./pages/Coordination";
 import { QueryDetail, QueryForm, QueryList } from "./pages/Queries";
 import { ActionDetail, ActionList, ActionNew, MeetingDetail, MeetingForm, MeetingList } from "./pages/Meetings";
 import { CurrentDrawings } from "./pages/Drawings";
+import { ProjectWorkspace, ProjectsPage } from "./pages/Projects";
+import { Shell } from "./shell";
 import { ContractPage } from "./pages/Contract";
 import { BoqPage } from "./pages/Boq";
 import { ProgrammePage } from "./pages/Programme";
@@ -33,9 +35,8 @@ const PROJECT_KEY = "edge.projectId";
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [ref, setRef] = useState<Reference | null>(null);
-  const [projectId, setProjectIdState] = useState<string | null>(() => {
-    try { return localStorage.getItem(PROJECT_KEY); } catch { return null; }
-  });
+  // Outside a project workspace, lists show all the person's projects (the workspace sets its own project).
+  const [projectId, setProjectIdState] = useState<string | null>(null);
 
   useEffect(() => {
     get<Me>("/api/auth/me").then(setMe).catch(() => setMe(null));
@@ -56,7 +57,7 @@ export function App() {
 
   const setProjectId = (id: string | null) => {
     setProjectIdState(id);
-    try { if (id) localStorage.setItem(PROJECT_KEY, id); else localStorage.removeItem(PROJECT_KEY); } catch { /* storage unavailable */ }
+    void PROJECT_KEY;
   };
 
   if (me === undefined) return <Loading />;
@@ -83,7 +84,7 @@ export function App() {
   const ctx = { me, ref, projectId, setProjectId, can: (p: string) => me.permissions.includes(p) };
   return (
     <AppContext.Provider value={ctx}>
-      <Shell onLogout={() => { setMe(null); setRef(null); }}>
+      <Shell overviewFirst={me.roles.some((r) => OVERVIEW_FIRST.includes(r))} onLogout={() => { setMe(null); setRef(null); }}>
         <Routes>
           <Route path="/" element={me.roles.some((r) => OVERVIEW_FIRST.includes(r)) ? <Overview /> : <Home />} />
           <Route path="/today" element={<Home />} />
@@ -99,6 +100,10 @@ export function App() {
           <Route path="/drawings" element={<DrawingList />} />
           <Route path="/drawings/new" element={<DrawingForm />} />
           <Route path="/drawings/:id" element={<DrawingDetail />} />
+          <Route path="/projects" element={<ProjectsPage />} />
+          <Route path="/p/:projectId" element={<ProjectWorkspace />} />
+          <Route path="/p/:projectId/:tab" element={<ProjectWorkspace />} />
+          <Route path="/p/:projectId/:tab/:sub" element={<ProjectWorkspace />} />
           <Route path="/coordination" element={<CoordinationBoard />} />
           <Route path="/queries" element={<QueryList />} />
           <Route path="/queries/new" element={<QueryForm />} />
@@ -144,66 +149,6 @@ export function App() {
   );
 }
 
-function Shell({ children, onLogout }: { children: React.ReactNode; onLogout: () => void }) {
-  const { me, ref, projectId, setProjectId, can } = useApp();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const navigate = useNavigate();
-  const overviewFirst = me.roles.some((r) => OVERVIEW_FIRST.includes(r));
-  // [path, label, visible, group heading shown before it]
-  const links: [string, string, boolean, string?][] = [
-    ["/", overviewFirst ? "All projects" : "My day", true],
-    [overviewFirst ? "/today" : "/overview", overviewFirst ? "My day" : "All projects", overviewFirst || can("report.view")],
-    ["/approvals", "Approvals", can("mr.approve") || can("po.approve")],
-    ["/coordination", "Coordination board", can("project.view"), "Coordination"],
-    ["/queries", "Site queries", can("project.view")],
-    ["/drawings/current", "Current drawings", can("project.view")],
-    ["/meetings", "Meetings", can("project.view")],
-    ["/actions", "Actions", can("project.view")],
-    ["/programme", "Programme & progress", can("project.view"), "Project control"],
-    ["/site-reports", "Daily site reports", can("project.view")],
-    ["/rfis", "RFIs", can("rfi.view")],
-    ["/submittals", "Submittals & mock-ups", can("submittal.view")],
-    ["/drawings", "Drawing register", can("project.view")],
-    ["/contract", "Contract", can("contract.view"), "Commercial"],
-    ["/boq", "BOQ & measurement", can("project.view") && (can("contract.view") || can("site.progress"))],
-    ["/material-requests", "Material requests", can("mr.view"), "Materials"],
-    ["/purchase-orders", "Purchase orders", can("po.view")],
-    ["/stock", "Stock", can("stock.view")],
-    ["/transfers", "Transfers", can("stock.view")],
-    ["/report", "Materials report", can("report.view")],
-    ["/admin/users", "Users", can("admin.users"), "Admin"],
-    ["/admin/audit", "Audit trail", can("audit.view")],
-  ];
-  let lastGroup: string | undefined;
-  return (
-    <div className="shell">
-      <header className="topbar">
-        <button className="menu-btn" aria-label="Menu" onClick={() => setMenuOpen((o) => !o)}>☰</button>
-        <div className="brand">EDGE <span>SCM</span></div>
-        <select className="project-select" aria-label="Project" value={projectId ?? ""} onChange={(e) => setProjectId(e.target.value || null)}>
-          <option value="">All my projects</option>
-          {ref.projects.map((p) => <option key={p.id} value={p.id}>{p.code} — {p.name}</option>)}
-        </select>
-        <div className="user">
-          <NavLink className="user-name" to="/account" title="My account">{me.fullName}</NavLink>
-          <button className="btn secondary small" onClick={async () => { await post("/api/auth/logout"); onLogout(); navigate("/"); }}>Sign out</button>
-        </div>
-      </header>
-      <div className="layout">
-        <nav className={`sidenav ${menuOpen ? "open" : ""}`} onClick={() => setMenuOpen(false)}>
-          {links.filter((l) => l[2]).map(([to, label, , group]) => {
-            const heading = group && group !== lastGroup ? <div className="nav-group">{group}</div> : null;
-            if (group) lastGroup = group;
-            return <span key={to} className="nav-item">{heading}<NavLink to={to} end={to === "/"}>{label}</NavLink></span>;
-          })}
-          <div className="nav-foot muted">Roles: {me.roles.join(", ").replace(/_/g, " ")}</div>
-        </nav>
-        <main>{children}</main>
-      </div>
-    </div>
-  );
-}
-
 function Login({ onLogin }: { onLogin: (m: Me) => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -226,9 +171,9 @@ function Login({ onLogin }: { onLogin: (m: Me) => void }) {
   return (
     <div className="login">
       <form onSubmit={submit} className="card">
-        <div className="brand big">EDGE <span>SCM</span></div>
+        <div className="login-brand"><span className="logo-mark big-mark">E</span><div><div className="brand big">EDGE <span>SCM</span></div><div className="muted small">Design · site · office, in one place</div></div></div>
         {!challenge ? (<>
-          <p className="muted">Construction operations — sign in</p>
+          <h1 className="login-h">Sign in</h1>
           <label className="field"><span>Email</span><input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
           <label className="field"><span>Password</span><input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
         </>) : (<>

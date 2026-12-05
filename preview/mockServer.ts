@@ -1887,6 +1887,22 @@ route("GET", "/api/projects/:projectId/coordination", (a, p) => {
   return { totals: { open: items.length, late: items.filter((i) => i.daysLate > 0).length, blocking: items.filter((i) => i.blocking && i.daysLate > 0).length },
     groups: [...groups.values()].sort((x, y) => y.worst - x.worst || y.items.length - x.items.length) };
 });
+route("GET", "/api/search", (a, _p, qs) => {
+  need(a, "project.view");
+  const t = (qs.get("q") ?? "").trim().toLowerCase();
+  if (t.length < 2) return [];
+  const has = (...v: (string | null | undefined)[]) => v.some((x) => x?.toLowerCase().includes(t));
+  const hit = (kind: string, id: string, number: string, title: string, projectId: string, path: string) => ({ kind, id, number, title, projectId, projectCode: project(projectId).code, path });
+  return [
+    ...db.projects.filter((p) => inScope(a, p.id) && has(p.code, p.name)).map((p) => hit("project", p.id, p.code, p.name, p.id, `/p/${p.id}`)),
+    ...v2.queries.filter((x) => inScope(a, x.projectId) && has(x.number, x.subject)).map((x) => hit("site_query", x.id, x.number, x.subject, x.projectId, `/queries/${x.id}`)),
+    ...v2.actions.filter((x) => inScope(a, x.projectId) && has(x.number, x.title)).map((x) => hit("action", x.id, x.number, x.title, x.projectId, `/actions/${x.id}`)),
+    ...v2.meetings.filter((x) => inScope(a, x.projectId) && has(x.number, x.title)).map((x) => hit("meeting", x.id, x.number, x.title, x.projectId, `/meetings/${x.id}`)),
+    ...db.drawings.filter((x) => inScope(a, x.projectId) && has(x.number, x.title)).map((x) => hit("drawing", x.id, x.number, x.title, x.projectId, `/drawings/${x.id}`)),
+    ...(can(a, "rfi.view") ? db.rfis.filter((x) => inScope(a, x.projectId) && has(x.number, x.subject)).map((x) => hit("rfi", x.id, x.number, x.subject, x.projectId, `/rfis/${x.id}`)) : []),
+    ...(can(a, "submittal.view") ? db.submittals.filter((x) => inScope(a, x.projectId) && has(x.number, x.title)).map((x) => hit("submittal", x.id, x.number, x.title, x.projectId, `/submittals/${x.id}`)) : []),
+  ].slice(0, 30);
+});
 route("GET", "/api/my-items", (a) => openItemsM(a).filter((i) => i.owner.kind === "user" && i.owner.id === a.user.id));
 route("POST", "/api/auth/2fa/setup", () => { throw rule("PREVIEW", "Two-step sign-in is set up on the real server (it needs your phone's authenticator app)."); });
 route("PUT", "/api/auth/preferences", () => ({ ok: true }));

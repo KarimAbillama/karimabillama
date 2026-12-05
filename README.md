@@ -9,6 +9,9 @@ once and reused: a project, supplier, item or cost code is one record shared by 
 
 ## What works today
 
+**Version 3 interface.** Start on **Today** (what is waiting on you), open **Projects** and work inside one
+project workspace with tabs; search anything with Ctrl+K; create with **+ New** (or ＋ on the phone tab bar).
+
 **Version 2: coordination between design, site and office** (version 1 is kept: see `docs/VERSIONS.md`)
 
 - **Drawings that reach site.** A revision's PDF is stored on EDGE's server and sent to named people and

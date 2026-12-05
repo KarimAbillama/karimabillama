@@ -28,6 +28,7 @@ import { addProgressUpdate, overview, progressHistory } from "./services/overvie
 import * as ct from "./services/contracts.js";
 import * as prg from "./services/programme.js";
 import * as co from "./services/coordination.js";
+import { search as searchAll } from "./services/search.js";
 import { INLINE_MIMES, MAX_FILE_BYTES, open as openStoredFile } from "./lib/fileStore.js";
 
 const uuid = z.string().uuid();
@@ -600,6 +601,7 @@ export async function registerRoutes(app: FastifyInstance, db: DB) {
 
   app.get("/api/projects/:projectId/coordination", async (req) => co.coordinationBoard(db, actorOf(req), pid(req)));
   app.get("/api/my-items", async (req) => co.myItems(db, actorOf(req)));
+  app.get("/api/search", async (req) => searchAll(db, actorOf(req), z.object({ q: z.string().max(100).default("") }).parse(req.query).q));
 
   /** Document history visible to anyone who can see the document itself. */
   app.get("/api/history/:type/:id", async (req) => {

@@ -17,7 +17,8 @@ const css = files.filter((f) => f.endsWith(".css")).map((f) => readFileSync(path
 if (js.length !== 1) throw new Error(`Expected one script bundle, found ${js.length}`);
 
 const page = [
-  "<title>EDGE SCM Preview</title>",
+  '<meta charset="utf-8">',
+  `<title>${process.env.PREVIEW_TITLE ?? "EDGE SCM Preview"}</title>`,
   `<style>${css.join("\n")}</style>`,
   '<div id="root"></div>',
   `<script type="module">${js[0].replace(/<\/script/gi, "<\\/script")}</script>`,
