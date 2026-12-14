@@ -12,7 +12,7 @@
 | Project | What it is |
 |---|---|
 | **[BEYlink](https://github.com/KarimAbillama/BEYlink)** | Activating Beirut's non-constructible parcels with a participatory, data-driven approach: clustering, POI analysis and an interactive map |
-| **[AI Urbanism II — BEYlink Pocket Hub](https://github.com/KarimAbillama/AI-Urbanism-II-BEYLINK_POCKETHUB)** | IAAC course notebooks behind BEYlink, with Maria Magkavali |
+| **[AI Urbanism II — BEYlink Pocket Hub](https://github.com/KarimAbillama/beylink-iaac-ai-urbanism)** | IAAC course notebooks behind BEYlink, with Maria Magkavali |
 
 ### Tools I work with
 
